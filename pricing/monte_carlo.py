@@ -94,6 +94,7 @@ def pricer_autocall(
     params_autocall,
     nombre_pas_par_an=252,
     graine=None,
+    spot_reference_barrieres=None,
 ):
     """
     Price un Phoenix Autocall par Monte Carlo.
@@ -103,7 +104,7 @@ def pricer_autocall(
     nombre_simulations : int
         Nombre de trajectoires Monte Carlo à simuler.
     spot_initial : float
-        Niveau initial du sous-jacent.
+        Niveau de départ de la diffusion simulée du sous-jacent.
     taux_sans_risque : float
         Taux sans risque annualisé, utilisé à la fois comme drift
         risque-neutre de la simulation et comme taux d'actualisation.
@@ -119,6 +120,20 @@ def pricer_autocall(
         (finesse de la trajectoire, ex : 252 pour du quotidien).
     graine : int ou None
         Graine du générateur aléatoire, pour la reproductibilité.
+    spot_reference_barrieres : float ou None
+        Niveau par rapport auquel les barrières (rappel, coupon,
+        protection) sont exprimées, c'est-à-dire le spot de fixing à
+        l'émission du produit. Par défaut (None), on utilise `spot_initial`
+        (cas normal : on price le produit à l'émission). Ce paramètre
+        distinct existe pour le calcul du delta par bump-and-reprice
+        (cf. greeks/greeks.py) : quand on fait varier `spot_initial` pour
+        estimer une sensibilité, il faut garder les barrières fixes au
+        niveau de fixing d'origine du trade. Si on les laissait bouger avec
+        `spot_initial` (ce que ferait la valeur par défaut), les barrières
+        étant définies en ratio de `spot_initial`, le prix en % du
+        notionnel ne dépendrait plus du tout du niveau absolu du spot — le
+        delta calculé serait alors systématiquement nul, quel que soit le
+        bump.
 
     Retourne
     -------
@@ -135,9 +150,14 @@ def pricer_autocall(
         probabilite_perte_capital : proba de subir une perte en capital
             à maturité
     """
-    # Construction du produit (spot_initial fourni séparément des autres
-    # paramètres du produit)
-    produit = PhoenixAutocall(spot_initial=spot_initial, **params_autocall)
+    # Barrières exprimées par rapport au spot de fixing d'origine (voir
+    # explication du paramètre `spot_reference_barrieres` ci-dessus)
+    if spot_reference_barrieres is None:
+        spot_reference_barrieres = spot_initial
+
+    # Construction du produit : ses barrières restent fixes au niveau de
+    # fixing d'origine, indépendamment du spot de départ de la diffusion
+    produit = PhoenixAutocall(spot_initial=spot_reference_barrieres, **params_autocall)
 
     # Étape 1 : simulation vectorisée des trajectoires du sous-jacent
     trajectoires = simuler_trajectoires_gbm(
