@@ -95,6 +95,7 @@ def pricer_autocall(
     nombre_pas_par_an=252,
     graine=None,
     spot_reference_barrieres=None,
+    retourner_details=False,
 ):
     """
     Price un Phoenix Autocall par Monte Carlo.
@@ -134,6 +135,12 @@ def pricer_autocall(
         notionnel ne dépendrait plus du tout du niveau absolu du spot — le
         delta calculé serait alors systématiquement nul, quel que soit le
         bump.
+    retourner_details : bool
+        Si True, ajoute au dict retourné la clé
+        `valeurs_actualisees_pct_notionnel` (array de longueur
+        `nombre_simulations`, la valeur actualisée individuelle de chaque
+        trajectoire, avant moyenne) : utile pour visualiser la distribution
+        complète des prix (ex : histogramme), pas seulement sa moyenne.
 
     Retourne
     -------
@@ -220,13 +227,20 @@ def pricer_autocall(
     # protégé ne peut survenir que si le produit est allé jusqu'à maturité)
     probabilite_perte_capital = np.mean(~capitaux_proteges)
 
-    return {
+    resultat = {
         "prix_moyen_pct_notionnel": prix_moyen,
         "intervalle_confiance_95": intervalle_confiance_95,
         "erreur_standard": erreur_standard,
         "probabilite_rappel_par_date": probabilite_rappel_par_date,
         "probabilite_perte_capital": probabilite_perte_capital,
     }
+
+    if retourner_details:
+        # Distribution complète des valeurs actualisées par simulation, en
+        # % du notionnel (utile par ex. pour tracer un histogramme des prix)
+        resultat["valeurs_actualisees_pct_notionnel"] = valeurs_actualisees / produit.notional * 100
+
+    return resultat
 
 
 if __name__ == "__main__":
