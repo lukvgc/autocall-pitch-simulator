@@ -7,10 +7,11 @@ class PhoenixAutocall:
     """
     Représente un produit structuré de type Phoenix Autocall.
 
-    À chaque date d'observation (ex : trimestrielle), on vérifie dans l'ordre :
+    À chaque date d'observation (ex : annuelle, trimestrielle... selon
+    `frequence_observations_par_an`), on vérifie dans l'ordre :
       1. La barrière de rappel : si le sous-jacent est au-dessus, le produit
-         est remboursé par anticipation (capital + coupon du trimestre) et
-         s'arrête là.
+         est remboursé par anticipation (capital + coupon de la période en
+         cours) et s'arrête là.
       2. La barrière de coupon : si le sous-jacent est au-dessus (mais sous
          la barrière de rappel), un coupon conditionnel est versé et le
          produit continue jusqu'à la date suivante.
@@ -50,7 +51,8 @@ class PhoenixAutocall:
         self.notional = notional
 
         # Nombre total de dates d'observation sur la durée de vie du produit
-        # (ex : 3 ans x 4 observations/an = 12 dates trimestrielles)
+        # (ex : 3 ans x 1 observation/an = 3 dates annuelles,
+        #       3 ans x 4 observations/an = 12 dates trimestrielles, etc.)
         self.nb_observations = round(maturite_annees * frequence_observations_par_an)
 
         # Coupon versé à chaque date d'observation où la barrière de coupon
@@ -65,8 +67,9 @@ class PhoenixAutocall:
         ----------
         trajectoire_prix : array numpy
             Prix du sous-jacent à chaque date d'observation (une valeur par
-            trimestre), de longueur `self.nb_observations`. Ne contient pas
-            le spot initial (celui-ci est un paramètre du constructeur).
+            période, ex : par an ou par trimestre selon la fréquence choisie),
+            de longueur `self.nb_observations`. Ne contient pas le spot
+            initial (celui-ci est un paramètre du constructeur).
 
         Retourne
         -------
@@ -125,9 +128,10 @@ class PhoenixAutocall:
 
 
 if __name__ == "__main__":
-    # Exemple d'utilisation avec le produit de référence du projet :
-    # EuroStoxx 50, spot 100, rappel 100%, protection 60%, coupon 60%,
-    # coupon 8%/an, maturité 3 ans, observations trimestrielles (12 dates).
+    # Exemple d'utilisation avec le produit de référence du projet, mais en
+    # observations annuelles (frequence_observations_par_an=1) plutôt que
+    # trimestrielles : EuroStoxx 50, spot 100, rappel 100%, protection 60%,
+    # coupon 60%, coupon 8%/an, maturité 3 ans -> 3 dates d'observation.
     produit = PhoenixAutocall(
         spot_initial=100,
         barriere_rappel=1.0,
@@ -135,15 +139,13 @@ if __name__ == "__main__":
         barriere_coupon=0.6,
         coupon_taux=0.08,
         maturite_annees=3,
-        frequence_observations_par_an=4,
+        frequence_observations_par_an=1,
         notional=100,
     )
 
-    # Scénario 1 : le sous-jacent progresse doucement et déclenche le
-    # rappel dès le 4e trimestre (ratio >= 100%)
-    trajectoire_rappel = np.array(
-        [95, 97, 99, 101, 0, 0, 0, 0, 0, 0, 0, 0], dtype=float
-    )
+    # Scénario 1 : le sous-jacent progresse et déclenche le rappel dès la
+    # 2e année (ratio >= 100%)
+    trajectoire_rappel = np.array([95, 101, 0], dtype=float)
     montant, date_arret, protege = produit.calculer_payoff(trajectoire_rappel)
     print("Scénario rappel anticipé :")
     print(f"  Montant total versé : {montant:.2f}")
@@ -152,11 +154,9 @@ if __name__ == "__main__":
     print()
 
     # Scénario 2 : le sous-jacent reste toujours entre la barrière de
-    # coupon et la barrière de rappel -> coupons versés à chaque date,
+    # coupon et la barrière de rappel -> coupon versé chaque année,
     # jamais rappelé, capital protégé à maturité
-    trajectoire_coupons = np.array(
-        [80, 85, 90, 88, 92, 95, 90, 85, 80, 75, 70, 65], dtype=float
-    )
+    trajectoire_coupons = np.array([80, 90, 65], dtype=float)
     montant, date_arret, protege = produit.calculer_payoff(trajectoire_coupons)
     print("Scénario coupons réguliers, capital protégé à maturité :")
     print(f"  Montant total versé : {montant:.2f}")
@@ -166,9 +166,7 @@ if __name__ == "__main__":
 
     # Scénario 3 : chute sous la barrière de protection à maturité -> perte
     # en capital pour le client
-    trajectoire_perte = np.array(
-        [90, 80, 70, 65, 60, 55, 50, 45, 50, 55, 58, 50], dtype=float
-    )
+    trajectoire_perte = np.array([90, 70, 50], dtype=float)
     montant, date_arret, protege = produit.calculer_payoff(trajectoire_perte)
     print("Scénario perte en capital à maturité :")
     print(f"  Montant total versé : {montant:.2f}")
