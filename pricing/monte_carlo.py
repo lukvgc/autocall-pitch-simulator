@@ -66,16 +66,18 @@ def extraire_prix_observations(
 ):
     """
     Extrait, pour chaque trajectoire simulée, uniquement les prix aux dates
-    d'observation du produit (ex : trimestrielles) parmi les pas de temps
-    fins de la simulation (ex : quotidiens).
+    d'observation du produit (ex : annuelles) parmi les pas de temps fins
+    de la simulation (ex : quotidiens à 252 pas/an) : c'est uniquement à
+    ces dates que les barrières (rappel, coupon) sont vérifiées, pas à
+    chaque pas de la simulation.
 
     Retourne une matrice (N simulations, nombre_observations).
     """
     nb_observations = round(maturite_annees * frequence_observations_par_an)
 
-    # Dates d'observation en années (ex : 0.25, 0.5, ..., 3.0 pour du
-    # trimestriel sur 3 ans), converties en index de colonne dans la
-    # matrice de trajectoires simulée au pas fin
+    # Dates d'observation en années (ex : 1.0, 2.0, 3.0 pour de l'annuel sur
+    # 3 ans), converties en index de colonne dans la matrice de trajectoires
+    # simulée au pas fin
     dates_observations_annees = np.arange(1, nb_observations + 1) / frequence_observations_par_an
     indices_pas = np.round(dates_observations_annees * nombre_pas_par_an).astype(int)
 
@@ -211,14 +213,17 @@ if __name__ == "__main__":
     # Exemple d'utilisation avec des paramètres réalistes de pricing et le
     # produit de référence du projet : EuroStoxx 50, spot 100, rappel 100%,
     # protection 60%, coupon 60%, coupon 8%/an, maturité 3 ans, observations
-    # trimestrielles.
+    # ANNUELLES (3 dates d'observation, fin d'année 1/2/3). La trajectoire
+    # sous-jacente est simulée à un pas fin (252 pas/an, cf. nombre_pas_par_an
+    # ci-dessous) pour la précision de la diffusion, mais les barrières de
+    # rappel et de coupon ne sont vérifiées qu'à ces 3 dates annuelles.
     params_autocall = dict(
         barriere_rappel=1.0,
         barriere_protection=0.6,
         barriere_coupon=0.6,
         coupon_taux=0.08,
         maturite_annees=3,
-        frequence_observations_par_an=4,
+        frequence_observations_par_an=1,
         notional=100,
     )
 
@@ -228,6 +233,7 @@ if __name__ == "__main__":
         taux_sans_risque=0.03,
         volatilite=0.20,
         params_autocall=params_autocall,
+        nombre_pas_par_an=252,
         graine=42,
     )
 
