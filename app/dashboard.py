@@ -1,0 +1,354 @@
+"""Dashboard Streamlit interactif du Phoenix Autocall — pitch client."""
+
+import sys
+from pathlib import Path
+
+# Permet d'importer `engine`, `pricing`, `greeks`, `hedging`, `viz` que ce
+# fichier soit lancé via `streamlit run app/dashboard.py` depuis n'importe
+# quel dossier.
+sys.path.append(str(Path(__file__).resolve().parent.parent))
+
+import matplotlib
+
+matplotlib.use("Agg")  # rendu serveur, pas d'affichage interactif nécessaire
+
+import matplotlib.pyplot as plt
+import numpy as np
+import streamlit as st
+
+from greeks.greeks import calculer_delta, calculer_profil_delta, calculer_vega
+from hedging.delta_hedging import simuler_hedging_multi
+from pricing.monte_carlo import pricer_autocall
+from viz.scenarios import (
+    ACCENT_BARRIERE,
+    BLEU_MARINE,
+    GRIS_FONCE,
+    ROUGE_PERTE,
+    VERT_PROTEGE,
+    _appliquer_style,
+    plot_distribution_prix,
+    plot_payoff_diagram,
+    plot_profil_delta,
+    plot_trajectoires_exemple,
+)
+
+# Notional et graine fixés (non exposés dans la sidebar, pour ne pas la
+# surcharger) : le notional de référence du produit est 100, et une graine
+# fixe assure des résultats stables entre deux réglages identiques.
+NOTIONAL = 100
+GRAINE = 42
+# Nombre de simulations utilisées pour le repricing local à chaque date de
+# rebalancing du hedging (cf. hedging/delta_hedging.py) : volontairement
+# modeste, ce calcul est répété à de nombreuses dates.
+NOMBRE_SIMULATIONS_PRICING_LOCALE = 300
+
+st.set_page_config(page_title="Phoenix Autocall — Simulateur de pitch", layout="wide")
+
+
+# ============================================================================
+# Fonctions de calcul mises en cache (st.cache_data) : ne recalculent que
+# lorsque les paramètres dont elles dépendent changent réellement, pour que
+# le dashboard reste réactif malgré des simulations coûteuses.
+# ============================================================================
+
+
+def _params_autocall(barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an):
+    return dict(
+        barriere_rappel=barriere_rappel,
+        barriere_protection=barriere_protection,
+        barriere_coupon=barriere_coupon,
+        coupon_taux=coupon_taux,
+        maturite_annees=maturite_annees,
+        frequence_observations_par_an=frequence_observations_par_an,
+        notional=NOTIONAL,
+    )
+
+
+@st.cache_data(show_spinner="Pricing Monte Carlo en cours...")
+def calculer_pricing(spot_initial, barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an, taux_sans_risque, volatilite, nombre_simulations):
+    params_autocall = _params_autocall(
+        barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an
+    )
+    return pricer_autocall(
+        nombre_simulations=nombre_simulations,
+        spot_initial=spot_initial,
+        taux_sans_risque=taux_sans_risque,
+        volatilite=volatilite,
+        params_autocall=params_autocall,
+        graine=GRAINE,
+        retourner_details=True,
+    )
+
+
+@st.cache_data(show_spinner="Calcul du delta et du vega...")
+def calculer_greeks_actuels(spot_initial, barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an, taux_sans_risque, volatilite, nombre_simulations):
+    params_autocall = _params_autocall(
+        barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an
+    )
+    # Nombre de simulations réduit pour les Greeks : deux repricings
+    # (bump up/down) sont nécessaires par Greek, on garde un budget de
+    # calcul raisonnable pour rester interactif.
+    nombre_simulations_greeks = min(nombre_simulations, 4000)
+
+    params_pricing_delta = dict(
+        nombre_simulations=nombre_simulations_greeks, taux_sans_risque=taux_sans_risque,
+        volatilite=volatilite, graine=GRAINE,
+    )
+    delta = calculer_delta(spot_initial, params_pricing_delta, params_autocall)
+
+    params_pricing_vega = dict(
+        nombre_simulations=nombre_simulations_greeks, spot_initial=spot_initial,
+        taux_sans_risque=taux_sans_risque, graine=GRAINE,
+    )
+    vega = calculer_vega(volatilite, params_pricing_vega, params_autocall)
+
+    return delta, vega, nombre_simulations_greeks
+
+
+@st.cache_data(show_spinner="Simulation du hedging desk (peut prendre une minute)...")
+def calculer_hedging(spot_initial, barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an, taux_sans_risque, volatilite, nombre_trajectoires_hedging, frequence_rebalancing_par_an):
+    params_autocall = _params_autocall(
+        barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an
+    )
+    params_pricing = dict(
+        spot_initial=spot_initial, taux_sans_risque=taux_sans_risque, volatilite=volatilite, graine=GRAINE
+    )
+    return simuler_hedging_multi(
+        nombre_trajectoires_hedging,
+        params_pricing,
+        params_autocall,
+        frequence_rebalancing_par_an,
+        nombre_simulations_pricing_locale=NOMBRE_SIMULATIONS_PRICING_LOCALE,
+    )
+
+
+# --- Figures matplotlib (viz/scenarios.py), également mises en cache -------
+
+
+@st.cache_data(show_spinner="Génération du diagramme de payoff...")
+def fig_payoff(spot_initial, barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an):
+    params_autocall_avec_spot = dict(
+        _params_autocall(barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an),
+        spot_initial=spot_initial,
+    )
+    return plot_payoff_diagram(params_autocall_avec_spot)
+
+
+@st.cache_data(show_spinner="Simulation de trajectoires...")
+def fig_trajectoires(spot_initial, barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an, taux_sans_risque, volatilite, nombre_trajectoires):
+    params_autocall = _params_autocall(
+        barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an
+    )
+    params_pricing = dict(
+        spot_initial=spot_initial, taux_sans_risque=taux_sans_risque, volatilite=volatilite, graine=GRAINE
+    )
+    return plot_trajectoires_exemple(params_pricing, params_autocall, nombre_trajectoires=nombre_trajectoires)
+
+
+@st.cache_data(show_spinner="Calcul du profil de delta...")
+def fig_profil_delta(spot_initial, barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an, taux_sans_risque, volatilite, nombre_simulations):
+    params_autocall = _params_autocall(
+        barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an
+    )
+    nombre_simulations_greeks = min(nombre_simulations, 4000)
+    params_pricing = dict(
+        nombre_simulations=nombre_simulations_greeks, taux_sans_risque=taux_sans_risque,
+        volatilite=volatilite, graine=GRAINE,
+    )
+    range_spots = np.linspace(0.6 * spot_initial, 1.4 * spot_initial, 25)
+    return plot_profil_delta(range_spots, params_pricing, params_autocall, spot_reference_barrieres=spot_initial)
+
+
+@st.cache_data(show_spinner="Distribution des prix Monte Carlo...")
+def fig_distribution(spot_initial, barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an, taux_sans_risque, volatilite, nombre_simulations):
+    params_autocall = _params_autocall(
+        barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an
+    )
+    params_pricing = dict(
+        spot_initial=spot_initial, taux_sans_risque=taux_sans_risque, volatilite=volatilite, graine=GRAINE
+    )
+    return plot_distribution_prix(nombre_simulations, params_pricing, params_autocall)
+
+
+def fig_distribution_pnl_hedging(pnl_finaux, pnl_moyen, percentile_5, percentile_95):
+    """Histogramme du P&L de hedging (pas de fonction dédiée dans viz/scenarios.py : construit ici avec la même palette)."""
+    fig, ax = plt.subplots(figsize=(10, 5))
+    _appliquer_style(ax)
+
+    ax.hist(pnl_finaux, bins=40, color=BLEU_MARINE, alpha=0.85, edgecolor="white", zorder=2)
+    ax.axvline(0, color=GRIS_FONCE, linestyle=":", linewidth=1.3, zorder=3, label="P&L nul")
+    ax.axvline(pnl_moyen, color=ACCENT_BARRIERE, linewidth=2, zorder=3, label=f"P&L moyen : {pnl_moyen:+.2f}")
+    ax.axvline(percentile_5, color=ROUGE_PERTE, linestyle="--", linewidth=1.3, zorder=3, label=f"Percentile 5% : {percentile_5:+.2f}")
+    ax.axvline(percentile_95, color=VERT_PROTEGE, linestyle="--", linewidth=1.3, zorder=3, label=f"Percentile 95% : {percentile_95:+.2f}")
+
+    ax.set_xlabel("P&L final de la stratégie de hedging (par unité de notionnel de 100)")
+    ax.set_ylabel("Nombre de trajectoires")
+    ax.set_title("Distribution du P&L de hedging", fontsize=13, fontweight="bold")
+    ax.legend(loc="upper left", fontsize=8, framealpha=0.9)
+
+    fig.tight_layout()
+    return fig
+
+
+# ============================================================================
+# Titre et description
+# ============================================================================
+
+st.title("Phoenix Autocall — Simulateur de pitch")
+st.markdown(
+    """
+    Produit structuré autocallable sur un indice actions (ex : EuroStoxx 50) :
+    versement d'un **coupon conditionnel** tant que le sous-jacent reste
+    au-dessus de la barrière de coupon, **remboursement anticipé** du capital
+    dès que le sous-jacent atteint la barrière de rappel, et **protection du
+    capital** à maturité si le sous-jacent reste au-dessus de la barrière de
+    protection (sinon, perte en capital proportionnelle à la baisse).
+    Ajustez les paramètres dans la barre latérale : tout le dashboard se
+    recalcule automatiquement.
+    """
+)
+
+# ============================================================================
+# Barre latérale — paramètres
+# ============================================================================
+
+st.sidebar.header("Paramètres du produit")
+spot_initial = st.sidebar.number_input("Spot initial", min_value=1.0, value=100.0, step=1.0)
+barriere_rappel_pct = st.sidebar.slider("Barrière de rappel (%)", 50, 150, 100, step=5)
+barriere_protection_pct = st.sidebar.slider("Barrière de protection (%)", 0, 100, 60, step=5)
+barriere_coupon_pct = st.sidebar.slider("Barrière de coupon (%)", 0, 100, 60, step=5)
+coupon_taux_pct = st.sidebar.slider("Coupon annuel (%)", 0.0, 20.0, 8.0, step=0.5)
+maturite_annees = st.sidebar.slider("Maturité (années)", 1, 10, 3, step=1)
+frequence_label = st.sidebar.selectbox("Fréquence d'observation", ["Annuel", "Semestriel", "Trimestriel"], index=0)
+frequence_observations_par_an = {"Annuel": 1, "Semestriel": 2, "Trimestriel": 4}[frequence_label]
+
+st.sidebar.header("Hypothèses de marché")
+volatilite_pct = st.sidebar.slider("Volatilité (%)", 5.0, 60.0, 20.0, step=1.0)
+taux_sans_risque_pct = st.sidebar.slider("Taux sans risque (%)", -2.0, 10.0, 3.0, step=0.25)
+
+st.sidebar.header("Simulation")
+nombre_simulations = st.sidebar.select_slider(
+    "Nombre de simulations Monte Carlo", options=[1000, 2000, 5000, 10000, 20000], value=5000
+)
+rebalancing_label = st.sidebar.selectbox(
+    "Fréquence de rebalancing (hedging)", ["Hebdomadaire", "Mensuel", "Trimestriel"], index=1
+)
+frequence_rebalancing_par_an = {"Hebdomadaire": 52, "Mensuel": 12, "Trimestriel": 4}[rebalancing_label]
+nombre_trajectoires_hedging = st.sidebar.slider(
+    "Nombre de trajectoires (hedging desk)", 10, 100, 30, step=10,
+    help="Le hedging desk est beaucoup plus coûteux à simuler que le pricing (un repricing Monte Carlo à chaque date de rebalancing) : ce nombre est gardé plus faible pour rester interactif.",
+)
+
+# Conversion des barrières/taux en ratios/décimales pour les modules de calcul
+barriere_rappel = barriere_rappel_pct / 100
+barriere_protection = barriere_protection_pct / 100
+barriere_coupon = barriere_coupon_pct / 100
+coupon_taux = coupon_taux_pct / 100
+volatilite = volatilite_pct / 100
+taux_sans_risque = taux_sans_risque_pct / 100
+
+args_produit = (
+    spot_initial, barriere_rappel, barriere_protection, barriere_coupon,
+    coupon_taux, maturite_annees, frequence_observations_par_an,
+)
+args_marche = (taux_sans_risque, volatilite)
+
+# ============================================================================
+# Onglets
+# ============================================================================
+
+onglet_pricing, onglet_scenarios, onglet_greeks, onglet_hedging, onglet_distribution = st.tabs(
+    ["Pricing", "Scénarios", "Risque (Greeks)", "Hedging desk", "Distribution des prix"]
+)
+
+# --- Onglet Pricing ----------------------------------------------------------
+with onglet_pricing:
+    resultat_pricing = calculer_pricing(*args_produit, *args_marche, nombre_simulations)
+
+    col1, col2, col3 = st.columns(3)
+    col1.metric("Prix moyen", f"{resultat_pricing['prix_moyen_pct_notionnel']:.2f}% du notionnel")
+    borne_basse, borne_haute = resultat_pricing["intervalle_confiance_95"]
+    col2.metric("Intervalle de confiance 95%", f"[{borne_basse:.2f}%, {borne_haute:.2f}%]")
+    col3.metric("Probabilité de perte en capital", f"{resultat_pricing['probabilite_perte_capital']:.1%}")
+
+    st.subheader("Probabilité de rappel anticipé par date d'observation")
+    probas_rappel = resultat_pricing["probabilite_rappel_par_date"]
+    if len(probas_rappel) > 0:
+        fig_proba, ax = plt.subplots(figsize=(10, 3.5))
+        _appliquer_style(ax)
+        dates = np.arange(1, len(probas_rappel) + 1)
+        ax.bar(dates, probas_rappel * 100, color=BLEU_MARINE, zorder=2)
+        ax.set_xticks(dates)
+        ax.set_xlabel("Date d'observation")
+        ax.set_ylabel("Probabilité (%)")
+        fig_proba.tight_layout()
+        st.pyplot(fig_proba)
+        plt.close(fig_proba)
+    else:
+        st.caption("Aucune date de rappel anticipé possible avant la maturité avec cette configuration.")
+
+    st.subheader("Diagramme de payoff à maturité")
+    fig1 = fig_payoff(spot_initial, barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an)
+    st.pyplot(fig1)
+    plt.close(fig1)
+
+# --- Onglet Scénarios --------------------------------------------------------
+with onglet_scenarios:
+    nombre_trajectoires_affichees = st.slider("Nombre de trajectoires affichées", 5, 40, 15, step=5)
+    fig2 = fig_trajectoires(*args_produit, *args_marche, nombre_trajectoires_affichees)
+    st.pyplot(fig2)
+    plt.close(fig2)
+
+# --- Onglet Risque (Greeks) --------------------------------------------------
+with onglet_greeks:
+    delta, vega, nombre_simulations_greeks = calculer_greeks_actuels(*args_produit, *args_marche, nombre_simulations)
+    if nombre_simulations_greeks < nombre_simulations:
+        st.caption(f"Greeks calculés avec {nombre_simulations_greeks:,} simulations (plafonnées pour rester interactif).".replace(",", " "))
+
+    col1, col2 = st.columns(2)
+    col1.metric("Delta", f"{delta:+.4f}", help="Variation du prix (% du notionnel) pour 1% de variation du spot.")
+    col2.metric("Vega", f"{vega:+.3f}", help="Variation du prix (% du notionnel) pour 1 point de volatilité.")
+
+    st.subheader("Profil de delta selon le spot")
+    fig3 = fig_profil_delta(*args_produit, *args_marche, nombre_simulations)
+    st.pyplot(fig3)
+    plt.close(fig3)
+
+# --- Onglet Hedging desk ------------------------------------------------------
+with onglet_hedging:
+    stats_hedging = calculer_hedging(*args_produit, *args_marche, nombre_trajectoires_hedging, frequence_rebalancing_par_an)
+
+    col1, col2, col3, col4 = st.columns(4)
+    col1.metric("P&L moyen", f"{stats_hedging['pnl_moyen']:+.2f}")
+    col2.metric("Écart-type", f"{stats_hedging['pnl_ecart_type']:.2f}")
+    col3.metric("Percentile 5%", f"{stats_hedging['percentile_5']:+.2f}")
+    col4.metric("Percentile 95%", f"{stats_hedging['percentile_95']:+.2f}")
+
+    fig4 = fig_distribution_pnl_hedging(
+        stats_hedging["pnl_finaux"], stats_hedging["pnl_moyen"], stats_hedging["percentile_5"], stats_hedging["percentile_95"]
+    )
+    st.pyplot(fig4)
+    plt.close(fig4)
+
+    st.markdown(
+        """
+        **Pourquoi le P&L de hedging n'est jamais parfaitement nul ("gap risk")**
+
+        Le desk couvre sa position en rééquilibrant son delta à intervalles
+        réguliers (ici, {rebalancing}). Entre deux rééquilibrages, le vrai
+        delta continue de bouger avec le spot — l'écart crée un P&L résiduel.
+        Ce risque est particulièrement marqué **près des barrières** : le
+        payoff du Phoenix Autocall y contient des sauts de valeur (rappel,
+        coupon, protection), donc le delta y varie très vite. Si le spot
+        franchit une barrière *entre* deux dates de rebalancing, la
+        couverture était calibrée pour l'ancien régime de payoff et la perte
+        associée n'est pas rattrapable. Les coûts de transaction ne sont pas
+        modélisés dans cette version.
+        """.format(rebalancing=rebalancing_label.lower())
+    )
+
+# --- Onglet Distribution des prix --------------------------------------------
+with onglet_distribution:
+    fig5 = fig_distribution(*args_produit, *args_marche, nombre_simulations)
+    st.pyplot(fig5)
+    plt.close(fig5)

@@ -10,7 +10,7 @@ Simulateur pédagogique de pitch pour un produit structuré **Phoenix Autocall**
 - Barrière de protection (capital) : 60%
 - Coupon conditionnel : 8% / an
 - Maturité : 3 ans
-- Observations : trimestrielles
+- Observations : annuelles (fréquence configurable dans le dashboard : annuel/semestriel/trimestriel)
 
 ## Structure du projet
 
@@ -30,6 +30,21 @@ venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
+## Lancer le dashboard
+
+```bash
+streamlit run app/dashboard.py
+```
+
+Le dashboard s'ouvre dans le navigateur (par défaut sur http://localhost:8501).
+Tous les paramètres (barrières, coupon, maturité, fréquence d'observation,
+volatilité, taux sans risque, nombre de simulations, fréquence de
+rebalancing du hedging) sont ajustables dans la barre latérale ; le
+pricing, les Greeks, les scénarios, le hedging desk et la distribution des
+prix se recalculent automatiquement.
+
 ## Statut
 
-Étape 1 : structure du projet uniquement. La logique métier sera ajoutée à l'étape 2.
+Étapes 1 à 7 complétées : structure du projet, payoff engine, pricer Monte
+Carlo, Greeks (delta/vega), delta-hedging dynamique, visualisations
+matplotlib, et dashboard Streamlit interactif.
