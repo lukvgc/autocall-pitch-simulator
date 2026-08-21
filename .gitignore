@@ -1,5 +1,4 @@
 venv/
-output/
 __pycache__/
 *.pyc
 .pytest_cache/
@@ -8,3 +7,8 @@ __pycache__/
 .ipynb_checkpoints/
 .vscode/
 .idea/
+.DS_Store
+
+# Fichiers générés (régénérables via viz/scenarios.py et export/excel_export.py)
+output/*.png
+output/*.xlsx
