@@ -16,3 +16,6 @@ output/*.xlsx
 # Secrets et données de marché mises en cache (jamais poussés sur GitHub)
 .env
 data/cache/*.json
+
+# Base de données locale de l'historique MTM (se remplit avec l'usage, non versionnée)
+data/*.db

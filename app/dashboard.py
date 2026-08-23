@@ -1,6 +1,7 @@
 """Dashboard Streamlit interactif du Phoenix Autocall — pitch client."""
 
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # Permet d'importer `engine`, `pricing`, `greeks`, `hedging`, `viz` que ce
@@ -16,6 +17,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import streamlit as st
 
+from data.database import dernier_snapshot, enregistrer_snapshot, recuperer_historique
 from data.market_data import (
     ErreurMarketData,
     SYMBOLE_AAPL,
@@ -233,6 +235,56 @@ def fig_distribution_pnl_hedging(pnl_finaux, pnl_moyen, percentile_5, percentile
     return fig
 
 
+def fig_historique_mtm(df_historique):
+    """
+    Évolution dans le temps du prix, du coupon fair-value et du delta,
+    d'après l'historique SQLite (data/database.py) — 3 sous-graphiques
+    empilés partageant le même axe des dates, même palette que
+    viz/scenarios.py.
+    """
+    fig, (ax_prix, ax_coupon, ax_delta) = plt.subplots(3, 1, figsize=(10, 9), sharex=True)
+    for ax in (ax_prix, ax_coupon, ax_delta):
+        _appliquer_style(ax)
+
+    dates = df_historique["date"]
+
+    ax_prix.plot(dates, df_historique["prix_produit_pct"], color=BLEU_MARINE, marker="o", markersize=3, linewidth=1.5, zorder=3)
+    ax_prix.set_ylabel("Prix (% notionnel)")
+    ax_prix.set_title("Historique MTM du produit", fontsize=13, fontweight="bold")
+
+    ax_coupon.plot(dates, df_historique["coupon_fair_value"] * 100, color=ACCENT_BARRIERE, marker="o", markersize=3, linewidth=1.5, zorder=3)
+    ax_coupon.set_ylabel("Coupon fair-value (%)")
+
+    ax_delta.plot(dates, df_historique["delta"], color=VERT_PROTEGE, marker="o", markersize=3, linewidth=1.5, zorder=3)
+    ax_delta.axhline(0, color=GRIS_FONCE, linewidth=1, zorder=1)
+    ax_delta.set_ylabel("Delta")
+    ax_delta.set_xlabel("Date")
+
+    fig.autofmt_xdate()
+    fig.tight_layout()
+    return fig
+
+
+def _enregistrer_snapshot_si_necessaire(spot, vol, dividende, prix, coupon, delta, vega, gamma, theta):
+    """
+    Enregistre un nouveau snapshot MTM dans l'historique SQLite, SAUF si
+    le dernier snapshot enregistré a moins d'une heure : Streamlit
+    ré-exécute tout le script à chaque interaction avec un widget (curseur,
+    bouton...), donc sans ce throttling on insérerait une nouvelle ligne à
+    chaque petit réglage de la barre latérale plutôt qu'un point par
+    consultation réelle du dashboard dans le temps.
+    """
+    dernier = dernier_snapshot()
+    maintenant = datetime.now(timezone.utc)
+
+    if dernier is not None:
+        date_dernier = datetime.fromisoformat(dernier["date"])
+        if maintenant - date_dernier < timedelta(hours=1):
+            return  # dernier snapshot trop récent : on ne réenregistre pas
+
+    enregistrer_snapshot(spot, vol, dividende, prix, coupon, delta, vega, gamma, theta)
+
+
 # ============================================================================
 # Titre et description
 # ============================================================================
@@ -358,8 +410,8 @@ args_marche = (taux_sans_risque, volatilite, taux_dividende)
 # Onglets
 # ============================================================================
 
-onglet_pricing, onglet_scenarios, onglet_greeks, onglet_hedging, onglet_distribution = st.tabs(
-    ["Pricing", "Scénarios", "Risque (Greeks)", "Hedging desk", "Distribution des prix"]
+onglet_pricing, onglet_scenarios, onglet_greeks, onglet_hedging, onglet_distribution, onglet_historique = st.tabs(
+    ["Pricing", "Scénarios", "Risque (Greeks)", "Hedging desk", "Distribution des prix", "Historique MTM"]
 )
 
 # --- Onglet Pricing ----------------------------------------------------------
@@ -492,3 +544,35 @@ with onglet_distribution:
     fig5 = fig_distribution(*args_produit, *args_marche, nombre_simulations)
     st.pyplot(fig5)
     plt.close(fig5)
+
+# --- Onglet Historique MTM (SQLite) ------------------------------------------
+with onglet_historique:
+    st.caption(
+        "Un snapshot (prix, coupon fair-value, Greeks) est enregistré automatiquement à "
+        "chaque consultation du dashboard, au maximum une fois par heure."
+    )
+    nombre_jours_historique = st.slider("Nombre de jours d'historique affichés", 1, 90, 30, step=1)
+    df_historique = recuperer_historique(nombre_jours=nombre_jours_historique)
+
+    if df_historique.empty:
+        st.info(
+            "Aucun snapshot enregistré pour l'instant. Revenez consulter le dashboard "
+            "plus tard pour voir l'historique se construire."
+        )
+    else:
+        fig6 = fig_historique_mtm(df_historique)
+        st.pyplot(fig6)
+        plt.close(fig6)
+        st.caption(f"{len(df_historique)} snapshot(s) sur les {nombre_jours_historique} derniers jours.")
+
+# ============================================================================
+# Historique MTM — enregistrement automatique (throttlé à 1 snapshot/heure)
+# ============================================================================
+# Placé en fin de script : Streamlit exécute tous les blocs `with onglet_...`
+# ci-dessus à chaque rerun (quel que soit l'onglet visuellement actif), donc
+# resultat_pricing, coupon_fair_value et les Greeks sont déjà calculés ici.
+_enregistrer_snapshot_si_necessaire(
+    spot_initial, volatilite, taux_dividende,
+    resultat_pricing["prix_moyen_pct_notionnel"], coupon_fair_value,
+    delta, vega, gamma, theta,
+)
