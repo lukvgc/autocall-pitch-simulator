@@ -26,6 +26,7 @@ from data.market_data import (
 )
 from greeks.greeks import calculer_delta, calculer_gamma, calculer_profil_delta, calculer_theta, calculer_vega
 from hedging.delta_hedging import simuler_hedging_multi
+from pricing.coupon_solver import solver_coupon
 from pricing.monte_carlo import pricer_autocall
 from viz.scenarios import (
     ACCENT_BARRIERE,
@@ -86,6 +87,27 @@ def calculer_pricing(spot_initial, barriere_rappel, barriere_protection, barrier
         params_autocall=params_autocall,
         graine=GRAINE,
         retourner_details=True,
+    )
+
+
+@st.cache_data(show_spinner="Calcul du coupon fair-value...")
+def calculer_coupon_fair_value(spot_initial, barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an, taux_sans_risque, volatilite, taux_dividende, nombre_simulations):
+    # coupon_taux (le coupon FIXE de la sidebar) n'est pas utilisé ici : le
+    # solveur détermine justement le coupon indépendamment de ce réglage,
+    # à barrières/marché donnés. Gardé dans la signature uniquement pour
+    # rester cohérent avec `args_produit`, réutilisé tel quel partout
+    # ailleurs dans le dashboard.
+    params_autocall = _params_autocall(
+        barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an
+    )
+    return solver_coupon(
+        spot_initial=spot_initial,
+        taux_sans_risque=taux_sans_risque,
+        volatilite=volatilite,
+        taux_dividende=taux_dividende,
+        params_autocall=params_autocall,
+        nombre_simulations=nombre_simulations,
+        graine=GRAINE,
     )
 
 
@@ -349,6 +371,28 @@ with onglet_pricing:
     borne_basse, borne_haute = resultat_pricing["intervalle_confiance_95"]
     col2.metric("Intervalle de confiance 95%", f"[{borne_basse:.2f}%, {borne_haute:.2f}%]")
     col3.metric("Probabilité de perte en capital", f"{resultat_pricing['probabilite_perte_capital']:.1%}")
+
+    st.subheader("Coupon fair-value")
+    coupon_fair_value = calculer_coupon_fair_value(*args_produit, *args_marche, nombre_simulations)
+    col_coupon_1, col_coupon_2 = st.columns(2)
+    col_coupon_1.metric(
+        "Coupon fair-value calculé",
+        f"{coupon_fair_value:+.2%}",
+        help=(
+            "Coupon annuel qui ferait pricer le produit exactement au pair "
+            "(100% du notionnel), aux barrières et données de marché "
+            "actuelles (spot, volatilité, dividende) — calculé par "
+            "pricing/coupon_solver.py, indépendamment du coupon fixe réglé "
+            "ci-contre dans la barre latérale."
+        ),
+    )
+    col_coupon_2.metric(
+        "Coupon fixe (barre latérale)",
+        f"{coupon_taux_pct:.2f}%",
+        help="Le coupon actuellement utilisé pour tous les autres calculs du dashboard (Pricing, Greeks, Hedging...) : réglable via le curseur 'Coupon annuel (%)'.",
+    )
+    if coupon_fair_value < 0:
+        st.caption("⚠️ Coupon fair-value négatif : aux paramètres actuels, le produit vaut plus de 100% du notionnel même sans coupon (barrières trop favorables au client).")
 
     st.subheader("Probabilité de rappel anticipé par date d'observation")
     probas_rappel = resultat_pricing["probabilite_rappel_par_date"]
