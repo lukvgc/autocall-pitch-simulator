@@ -11,7 +11,8 @@ from pricing.monte_carlo import pricer_autocall
 
 TAUX_SANS_RISQUE = 0.03
 VOLATILITE = 0.20
-SPOT_INITIAL = 100
+TAUX_DIVIDENDE = 0.0035
+SPOT_INITIAL = 309.42
 
 
 def test_prix_moyen_dans_une_plage_realiste(params_autocall):
@@ -21,6 +22,7 @@ def test_prix_moyen_dans_une_plage_realiste(params_autocall):
         spot_initial=SPOT_INITIAL,
         taux_sans_risque=TAUX_SANS_RISQUE,
         volatilite=VOLATILITE,
+        taux_dividende=TAUX_DIVIDENDE,
         params_autocall=params_autocall,
         graine=1,
     )
@@ -38,6 +40,7 @@ def test_intervalle_confiance_se_resserre_avec_plus_de_simulations(params_autoca
         spot_initial=SPOT_INITIAL,
         taux_sans_risque=TAUX_SANS_RISQUE,
         volatilite=VOLATILITE,
+        taux_dividende=TAUX_DIVIDENDE,
         params_autocall=params_autocall,
         graine=7,
     )
@@ -46,6 +49,7 @@ def test_intervalle_confiance_se_resserre_avec_plus_de_simulations(params_autoca
         spot_initial=SPOT_INITIAL,
         taux_sans_risque=TAUX_SANS_RISQUE,
         volatilite=VOLATILITE,
+        taux_dividende=TAUX_DIVIDENDE,
         params_autocall=params_autocall,
         graine=7,
     )
@@ -73,6 +77,7 @@ def test_erreur_standard_coherente_avec_intervalle_confiance(params_autocall):
         spot_initial=SPOT_INITIAL,
         taux_sans_risque=TAUX_SANS_RISQUE,
         volatilite=VOLATILITE,
+        taux_dividende=TAUX_DIVIDENDE,
         params_autocall=params_autocall,
         graine=3,
     )
@@ -91,6 +96,7 @@ def test_probabilites_rappel_et_perte_sont_des_probabilites_valides(params_autoc
         spot_initial=SPOT_INITIAL,
         taux_sans_risque=TAUX_SANS_RISQUE,
         volatilite=VOLATILITE,
+        taux_dividende=TAUX_DIVIDENDE,
         params_autocall=params_autocall,
         graine=5,
     )

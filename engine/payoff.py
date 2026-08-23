@@ -130,10 +130,13 @@ class PhoenixAutocall:
 if __name__ == "__main__":
     # Exemple d'utilisation avec le produit de référence du projet, mais en
     # observations annuelles (frequence_observations_par_an=1) plutôt que
-    # trimestrielles : EuroStoxx 50, spot 100, rappel 100%, protection 60%,
-    # coupon 60%, coupon 8%/an, maturité 3 ans -> 3 dates d'observation.
+    # trimestrielles : action Apple Inc. (AAPL), spot 309.42 (dernier prix
+    # récupéré via Twelve Data), rappel 100%, protection 60%, coupon 60%,
+    # coupon 8%/an, maturité 3 ans -> 3 dates d'observation.
+    SPOT_INITIAL = 309.42
+
     produit = PhoenixAutocall(
-        spot_initial=100,
+        spot_initial=SPOT_INITIAL,
         barriere_rappel=1.0,
         barriere_protection=0.6,
         barriere_coupon=0.6,
@@ -145,7 +148,7 @@ if __name__ == "__main__":
 
     # Scénario 1 : le sous-jacent progresse et déclenche le rappel dès la
     # 2e année (ratio >= 100%)
-    trajectoire_rappel = np.array([95, 101, 0], dtype=float)
+    trajectoire_rappel = SPOT_INITIAL * np.array([0.95, 1.01, 0.0])
     montant, date_arret, protege = produit.calculer_payoff(trajectoire_rappel)
     print("Scénario rappel anticipé :")
     print(f"  Montant total versé : {montant:.2f}")
@@ -156,7 +159,7 @@ if __name__ == "__main__":
     # Scénario 2 : le sous-jacent reste toujours entre la barrière de
     # coupon et la barrière de rappel -> coupon versé chaque année,
     # jamais rappelé, capital protégé à maturité
-    trajectoire_coupons = np.array([80, 90, 65], dtype=float)
+    trajectoire_coupons = SPOT_INITIAL * np.array([0.80, 0.90, 0.65])
     montant, date_arret, protege = produit.calculer_payoff(trajectoire_coupons)
     print("Scénario coupons réguliers, capital protégé à maturité :")
     print(f"  Montant total versé : {montant:.2f}")
@@ -166,7 +169,7 @@ if __name__ == "__main__":
 
     # Scénario 3 : chute sous la barrière de protection à maturité -> perte
     # en capital pour le client
-    trajectoire_perte = np.array([90, 70, 50], dtype=float)
+    trajectoire_perte = SPOT_INITIAL * np.array([0.90, 0.70, 0.50])
     montant, date_arret, protege = produit.calculer_payoff(trajectoire_perte)
     print("Scénario perte en capital à maturité :")
     print(f"  Montant total versé : {montant:.2f}")

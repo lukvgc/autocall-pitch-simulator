@@ -36,6 +36,7 @@ def _prix_reliquat(
     volatilite,
     nombre_simulations_pricing_locale,
     graine_pricing_locale,
+    taux_dividende=0.0,
 ):
     """
     Reprice le reliquat du produit (les dates d'observation encore à venir)
@@ -72,6 +73,7 @@ def _prix_reliquat(
         nombre_pas_par_an=params_autocall["frequence_observations_par_an"],
         graine=graine_pricing_locale,
         spot_reference_barrieres=spot_reference_origine,
+        taux_dividende=taux_dividende,
     )
     return resultat["prix_moyen_pct_notionnel"]
 
@@ -86,6 +88,7 @@ def _delta_local(
     nombre_simulations_pricing_locale,
     graine_pricing_locale,
     bump=0.01,
+    taux_dividende=0.0,
 ):
     """
     Delta local (à la date courante, pas seulement à l'émission) par
@@ -101,10 +104,12 @@ def _delta_local(
     prix_up = _prix_reliquat(
         spot_up, spot_reference_origine, temps_ecoule_annees, params_autocall,
         taux_sans_risque, volatilite, nombre_simulations_pricing_locale, graine_pricing_locale,
+        taux_dividende=taux_dividende,
     )
     prix_down = _prix_reliquat(
         spot_down, spot_reference_origine, temps_ecoule_annees, params_autocall,
         taux_sans_risque, volatilite, nombre_simulations_pricing_locale, graine_pricing_locale,
+        taux_dividende=taux_dividende,
     )
 
     # Sensibilité en % du notionnel par unité de spot, convertie en nombre
@@ -125,6 +130,7 @@ def simuler_hedging(
     nombre_simulations_pricing_locale=500,
     graine_pricing_locale=GRAINE_PRICING_LOCALE_DEFAUT,
     bump=0.01,
+    taux_dividende=0.0,
 ):
     """
     Simule la stratégie de delta-hedging dynamique du desk sur UNE
@@ -155,6 +161,14 @@ def simuler_hedging(
         mêmes que celles utilisées pour simuler la trajectoire réalisée :
         le desk "a le bon modèle", seul le rebalancing discret crée du
         risque résiduel).
+    taux_dividende : float
+        Rendement du dividende annualisé du sous-jacent (ex : ~0.0035 pour
+        AAPL). Utilisé à la fois pour le repricing du reliquat (drift r - q,
+        cf. pricing/monte_carlo.py) et pour créditer le dividende perçu sur
+        la position en actions détenue par le desk entre deux dates de
+        rebalancing : sans ce second point, la réplication serait
+        systématiquement biaisée par rapport au prix risque-neutre, qui
+        suppose implicitement ce dividende perçu et réinvesti.
     frequence_rebalancing_par_an : int
         Nombre de rééquilibrages du delta par an (ex : 52 pour hebdomadaire).
     nombre_pas_par_an : int
@@ -223,6 +237,7 @@ def simuler_hedging(
         volatilite=volatilite,
         nombre_simulations_pricing_locale=nombre_simulations_pricing_locale,
         graine_pricing_locale=graine_pricing_locale,
+        taux_dividende=taux_dividende,
     )
 
     # --- Initialisation à l'émission (t=0) ---------------------------------
@@ -239,6 +254,7 @@ def simuler_hedging(
     cash = valeur_theorique_initiale - delta_0 * spot_initial
     position_delta = delta_0
     temps_precedent = 0.0
+    spot_precedent = spot_initial
 
     temps_serie = [0.0]
     delta_serie = [delta_0]
@@ -254,6 +270,13 @@ def simuler_hedging(
         # Le cash accumule (ou paie) des intérêts au taux sans risque
         # depuis le dernier rebalancing
         cash *= np.exp(taux_sans_risque * dt)
+
+        # Le desk détient physiquement `position_delta` actions depuis la
+        # date précédente : il perçoit le dividende sur cette position
+        # (approximé en continu, base spot_precedent). Sans ce crédit, la
+        # réplication serait systématiquement déficitaire par rapport au
+        # prix risque-neutre du reliquat, qui suppose ce dividende perçu.
+        cash += position_delta * spot_precedent * taux_dividende * dt
 
         est_terminaison = index_i == index_terminaison
         if est_terminaison:
@@ -295,6 +318,7 @@ def simuler_hedging(
         pnl_serie.append(valeur_portefeuille - valeur_reliquat)
 
         temps_precedent = temps_i
+        spot_precedent = spot_i
 
     return {
         "temps": np.array(temps_serie),
@@ -331,8 +355,8 @@ def simuler_hedging_multi(
         Nombre de trajectoires (chemins du desk) à simuler.
     params_pricing : dict
         spot_initial, taux_sans_risque, volatilite, et optionnellement
-        nombre_pas_par_an, graine (pour la simulation des trajectoires
-        sous-jacentes).
+        nombre_pas_par_an, graine, taux_dividende (pour la simulation des
+        trajectoires sous-jacentes).
     params_autocall : dict
         Paramètres du produit (sans spot_initial).
     frequence_rebalancing_par_an : int
@@ -356,6 +380,7 @@ def simuler_hedging_multi(
     spot_initial = params_pricing.pop("spot_initial")
     taux_sans_risque = params_pricing["taux_sans_risque"]
     volatilite = params_pricing["volatilite"]
+    taux_dividende = params_pricing.pop("taux_dividende", 0.0)
     nombre_pas_par_an = params_pricing.pop("nombre_pas_par_an", 252)
     graine = params_pricing.pop("graine", None)
 
@@ -367,6 +392,7 @@ def simuler_hedging_multi(
         params_autocall["maturite_annees"],
         nombre_pas_par_an,
         graine,
+        taux_dividende=taux_dividende,
     )
 
     pnl_finaux = np.empty(nombre_simulations)
@@ -383,6 +409,7 @@ def simuler_hedging_multi(
             nombre_pas_par_an=nombre_pas_par_an,
             nombre_simulations_pricing_locale=nombre_simulations_pricing_locale,
             graine_pricing_locale=graine_pricing_locale,
+            taux_dividende=taux_dividende,
         )
         pnl_finaux[i] = resultat["pnl_final"]
         capitaux_proteges[i] = resultat["capital_protege"]
@@ -403,9 +430,12 @@ def simuler_hedging_multi(
 if __name__ == "__main__":
     import time
 
-    # Produit et hypothèses de marché de référence du projet : EuroStoxx 50,
-    # spot 100, rappel 100%, protection 60%, coupon 60%, coupon 8%/an,
-    # maturité 3 ans, observations annuelles, vol 20%, taux sans risque 3%.
+    # Produit et hypothèses de marché de référence du projet : action Apple
+    # Inc. (AAPL), spot 309.42 (dernier prix récupéré via Twelve Data),
+    # rappel 100%, protection 60%, coupon 60%, coupon 8%/an, maturité 3 ans,
+    # observations annuelles, vol 20%, taux sans risque 3%, taux de
+    # dividende 0.35% (dividende prospectif AAPL, Twelve Data /statistics,
+    # relevé le 23/08/2026).
     params_autocall = dict(
         barriere_rappel=1.0,
         barriere_protection=0.6,
@@ -416,17 +446,20 @@ if __name__ == "__main__":
         notional=100,
     )
 
+    SPOT_INITIAL = 309.42
+    TAUX_DIVIDENDE = 0.0035
     FREQUENCE_REBALANCING_HEBDOMADAIRE = 52
 
     # --- Exemple 1 : hedging sur une seule trajectoire, rebalancing hebdomadaire
     trajectoire_unique = simuler_trajectoires_gbm(
         nombre_simulations=1,
-        spot_initial=100,
+        spot_initial=SPOT_INITIAL,
         taux_sans_risque=0.03,
         volatilite=0.20,
         maturite_annees=3,
         nombre_pas_par_an=252,
         graine=7,
+        taux_dividende=TAUX_DIVIDENDE,
     )[0]
 
     debut = time.time()
@@ -436,6 +469,7 @@ if __name__ == "__main__":
         taux_sans_risque=0.03,
         volatilite=0.20,
         frequence_rebalancing_par_an=FREQUENCE_REBALANCING_HEBDOMADAIRE,
+        taux_dividende=TAUX_DIVIDENDE,
     )
     duree = time.time() - debut
 
@@ -449,9 +483,10 @@ if __name__ == "__main__":
 
     # --- Exemple 2 : distribution du P&L de hedging sur plusieurs trajectoires
     params_pricing = dict(
-        spot_initial=100,
+        spot_initial=SPOT_INITIAL,
         taux_sans_risque=0.03,
         volatilite=0.20,
+        taux_dividende=TAUX_DIVIDENDE,
         nombre_pas_par_an=252,
         graine=42,
     )

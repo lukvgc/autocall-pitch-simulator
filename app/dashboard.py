@@ -18,8 +18,9 @@ import streamlit as st
 
 from data.market_data import (
     ErreurMarketData,
-    SYMBOLE_EUROSTOXX50,
+    SYMBOLE_AAPL,
     calculer_volatilite_historique,
+    recuperer_dividende_yield,
     recuperer_historique_prix,
     recuperer_spot_actuel,
 )
@@ -72,7 +73,7 @@ def _params_autocall(barriere_rappel, barriere_protection, barriere_coupon, coup
 
 
 @st.cache_data(show_spinner="Pricing Monte Carlo en cours...")
-def calculer_pricing(spot_initial, barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an, taux_sans_risque, volatilite, nombre_simulations):
+def calculer_pricing(spot_initial, barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an, taux_sans_risque, volatilite, taux_dividende, nombre_simulations):
     params_autocall = _params_autocall(
         barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an
     )
@@ -81,6 +82,7 @@ def calculer_pricing(spot_initial, barriere_rappel, barriere_protection, barrier
         spot_initial=spot_initial,
         taux_sans_risque=taux_sans_risque,
         volatilite=volatilite,
+        taux_dividende=taux_dividende,
         params_autocall=params_autocall,
         graine=GRAINE,
         retourner_details=True,
@@ -88,7 +90,7 @@ def calculer_pricing(spot_initial, barriere_rappel, barriere_protection, barrier
 
 
 @st.cache_data(show_spinner="Calcul du delta et du vega...")
-def calculer_greeks_actuels(spot_initial, barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an, taux_sans_risque, volatilite, nombre_simulations):
+def calculer_greeks_actuels(spot_initial, barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an, taux_sans_risque, volatilite, taux_dividende, nombre_simulations):
     params_autocall = _params_autocall(
         barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an
     )
@@ -99,13 +101,13 @@ def calculer_greeks_actuels(spot_initial, barriere_rappel, barriere_protection, 
 
     params_pricing_delta = dict(
         nombre_simulations=nombre_simulations_greeks, taux_sans_risque=taux_sans_risque,
-        volatilite=volatilite, graine=GRAINE,
+        volatilite=volatilite, taux_dividende=taux_dividende, graine=GRAINE,
     )
     delta = calculer_delta(spot_initial, params_pricing_delta, params_autocall)
 
     params_pricing_vega = dict(
         nombre_simulations=nombre_simulations_greeks, spot_initial=spot_initial,
-        taux_sans_risque=taux_sans_risque, graine=GRAINE,
+        taux_sans_risque=taux_sans_risque, taux_dividende=taux_dividende, graine=GRAINE,
     )
     vega = calculer_vega(volatilite, params_pricing_vega, params_autocall)
 
@@ -113,12 +115,13 @@ def calculer_greeks_actuels(spot_initial, barriere_rappel, barriere_protection, 
 
 
 @st.cache_data(show_spinner="Simulation du hedging desk (peut prendre une minute)...")
-def calculer_hedging(spot_initial, barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an, taux_sans_risque, volatilite, nombre_trajectoires_hedging, frequence_rebalancing_par_an):
+def calculer_hedging(spot_initial, barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an, taux_sans_risque, volatilite, taux_dividende, nombre_trajectoires_hedging, frequence_rebalancing_par_an):
     params_autocall = _params_autocall(
         barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an
     )
     params_pricing = dict(
-        spot_initial=spot_initial, taux_sans_risque=taux_sans_risque, volatilite=volatilite, graine=GRAINE
+        spot_initial=spot_initial, taux_sans_risque=taux_sans_risque, volatilite=volatilite,
+        taux_dividende=taux_dividende, graine=GRAINE,
     )
     return simuler_hedging_multi(
         nombre_trajectoires_hedging,
@@ -142,37 +145,39 @@ def fig_payoff(spot_initial, barriere_rappel, barriere_protection, barriere_coup
 
 
 @st.cache_data(show_spinner="Simulation de trajectoires...")
-def fig_trajectoires(spot_initial, barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an, taux_sans_risque, volatilite, nombre_trajectoires):
+def fig_trajectoires(spot_initial, barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an, taux_sans_risque, volatilite, taux_dividende, nombre_trajectoires):
     params_autocall = _params_autocall(
         barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an
     )
     params_pricing = dict(
-        spot_initial=spot_initial, taux_sans_risque=taux_sans_risque, volatilite=volatilite, graine=GRAINE
+        spot_initial=spot_initial, taux_sans_risque=taux_sans_risque, volatilite=volatilite,
+        taux_dividende=taux_dividende, graine=GRAINE,
     )
     return plot_trajectoires_exemple(params_pricing, params_autocall, nombre_trajectoires=nombre_trajectoires)
 
 
 @st.cache_data(show_spinner="Calcul du profil de delta...")
-def fig_profil_delta(spot_initial, barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an, taux_sans_risque, volatilite, nombre_simulations):
+def fig_profil_delta(spot_initial, barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an, taux_sans_risque, volatilite, taux_dividende, nombre_simulations):
     params_autocall = _params_autocall(
         barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an
     )
     nombre_simulations_greeks = min(nombre_simulations, 4000)
     params_pricing = dict(
         nombre_simulations=nombre_simulations_greeks, taux_sans_risque=taux_sans_risque,
-        volatilite=volatilite, graine=GRAINE,
+        volatilite=volatilite, taux_dividende=taux_dividende, graine=GRAINE,
     )
     range_spots = np.linspace(0.6 * spot_initial, 1.4 * spot_initial, 25)
     return plot_profil_delta(range_spots, params_pricing, params_autocall, spot_reference_barrieres=spot_initial)
 
 
 @st.cache_data(show_spinner="Distribution des prix Monte Carlo...")
-def fig_distribution(spot_initial, barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an, taux_sans_risque, volatilite, nombre_simulations):
+def fig_distribution(spot_initial, barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an, taux_sans_risque, volatilite, taux_dividende, nombre_simulations):
     params_autocall = _params_autocall(
         barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an
     )
     params_pricing = dict(
-        spot_initial=spot_initial, taux_sans_risque=taux_sans_risque, volatilite=volatilite, graine=GRAINE
+        spot_initial=spot_initial, taux_sans_risque=taux_sans_risque, volatilite=volatilite,
+        taux_dividende=taux_dividende, graine=GRAINE,
     )
     return plot_distribution_prix(nombre_simulations, params_pricing, params_autocall)
 
@@ -204,14 +209,15 @@ def fig_distribution_pnl_hedging(pnl_finaux, pnl_moyen, percentile_5, percentile
 st.title("Phoenix Autocall — Simulateur de pitch")
 st.markdown(
     """
-    Produit structuré autocallable sur un indice actions (ex : EuroStoxx 50) :
+    Produit structuré autocallable sur une action (**Apple Inc., AAPL**) :
     versement d'un **coupon conditionnel** tant que le sous-jacent reste
     au-dessus de la barrière de coupon, **remboursement anticipé** du capital
     dès que le sous-jacent atteint la barrière de rappel, et **protection du
     capital** à maturité si le sous-jacent reste au-dessus de la barrière de
-    protection (sinon, perte en capital proportionnelle à la baisse).
-    Ajustez les paramètres dans la barre latérale : tout le dashboard se
-    recalcule automatiquement.
+    protection (sinon, perte en capital proportionnelle à la baisse). Le
+    sous-jacent versant un dividende, la diffusion simulée en tient compte
+    (drift risque-neutre r - q). Ajustez les paramètres dans la barre
+    latérale : tout le dashboard se recalcule automatiquement.
     """
 )
 
@@ -222,18 +228,20 @@ st.markdown(
 
 def _recuperer_donnees_marche():
     """
-    Callback du bouton "Récupérer en direct" : va chercher le spot et la
-    volatilité historique (252 jours) sur Twelve Data, et pré-remplit les
-    widgets Spot initial / Volatilité (via st.session_state, lues par les
-    widgets grâce à leur `key`). En cas d'échec (clé API manquante, quota
-    dépassé, symbole non accessible sur le plan...), affiche un message
-    d'erreur clair et laisse les valeurs manuelles inchangées — le
-    dashboard reste utilisable sans connexion à l'API.
+    Callback du bouton "Récupérer en direct" : va chercher le spot, la
+    volatilité historique (252 jours) et le rendement du dividende sur
+    Twelve Data, et pré-remplit les widgets Spot initial / Volatilité /
+    Taux de dividende (via st.session_state, lues par les widgets grâce à
+    leur `key`). En cas d'échec (clé API manquante, quota dépassé, symbole
+    non accessible sur le plan...), affiche un message d'erreur clair et
+    laisse les valeurs manuelles inchangées — le dashboard reste utilisable
+    sans connexion à l'API.
     """
     try:
-        spot = recuperer_spot_actuel(SYMBOLE_EUROSTOXX50)
-        historique = recuperer_historique_prix(SYMBOLE_EUROSTOXX50, nombre_jours=252)
+        spot = recuperer_spot_actuel(SYMBOLE_AAPL)
+        historique = recuperer_historique_prix(SYMBOLE_AAPL, nombre_jours=252)
         volatilite = calculer_volatilite_historique(historique)
+        dividende = recuperer_dividende_yield(SYMBOLE_AAPL)
     except ErreurMarketData as exc:
         st.session_state["erreur_donnees_marche"] = str(exc)
         st.session_state["info_donnees_marche"] = None
@@ -242,8 +250,9 @@ def _recuperer_donnees_marche():
     st.session_state["erreur_donnees_marche"] = None
     st.session_state["spot_initial"] = float(spot)
     st.session_state["volatilite_pct"] = min(60.0, max(5.0, round(volatilite * 100, 1)))
+    st.session_state["taux_dividende_pct"] = min(10.0, max(0.0, round(dividende * 100, 2)))
     st.session_state["info_donnees_marche"] = (
-        f"Spot {spot:.2f} et vol {volatilite:.1%} récupérés (EuroStoxx 50, Twelve Data)."
+        f"Spot {spot:.2f}, vol {volatilite:.1%} et dividende {dividende:.2%} récupérés (AAPL, Twelve Data)."
     )
 
 
@@ -256,10 +265,11 @@ st.sidebar.button(
     "🔄 Récupérer spot & vol en direct",
     on_click=_recuperer_donnees_marche,
     help=(
-        "Récupère le dernier spot et la volatilité historique (252 jours) de "
-        f"l'EuroStoxx 50 ({SYMBOLE_EUROSTOXX50}) via Twelve Data, et pré-remplit "
-        "le spot initial et la volatilité ci-dessous. Nécessite TWELVE_DATA_API_KEY "
-        "dans .env ; résultat mis en cache 4h."
+        "Récupère le dernier spot, la volatilité historique (252 jours) et "
+        f"le rendement du dividende de l'action AAPL ({SYMBOLE_AAPL}) via "
+        "Twelve Data, et pré-remplit le spot initial, la volatilité et le "
+        "taux de dividende ci-dessous. Nécessite TWELVE_DATA_API_KEY dans "
+        ".env ; résultat mis en cache 4h."
     ),
 )
 if st.session_state.get("erreur_donnees_marche"):
@@ -268,7 +278,7 @@ elif st.session_state.get("info_donnees_marche"):
     st.sidebar.success(st.session_state["info_donnees_marche"])
 
 st.sidebar.header("Paramètres du produit")
-spot_initial = st.sidebar.number_input("Spot initial", min_value=1.0, value=100.0, step=1.0, key="spot_initial")
+spot_initial = st.sidebar.number_input("Spot initial", min_value=1.0, value=309.42, step=1.0, key="spot_initial")
 barriere_rappel_pct = st.sidebar.slider("Barrière de rappel (%)", 50, 150, 100, step=5)
 barriere_protection_pct = st.sidebar.slider("Barrière de protection (%)", 0, 100, 60, step=5)
 barriere_coupon_pct = st.sidebar.slider("Barrière de coupon (%)", 0, 100, 60, step=5)
@@ -279,6 +289,10 @@ frequence_observations_par_an = {"Annuel": 1, "Semestriel": 2, "Trimestriel": 4}
 
 st.sidebar.header("Hypothèses de marché")
 volatilite_pct = st.sidebar.slider("Volatilité (%)", 5.0, 60.0, 20.0, step=1.0, key="volatilite_pct")
+taux_dividende_pct = st.sidebar.slider(
+    "Taux de dividende (%)", 0.0, 10.0, 0.35, step=0.05, key="taux_dividende_pct",
+    help="Rendement du dividende annualisé du sous-jacent (AAPL ~0.35% au 23/08/2026, Twelve Data). Réduit le drift risque-neutre de la simulation (r - q).",
+)
 taux_sans_risque_pct = st.sidebar.slider("Taux sans risque (%)", -2.0, 10.0, 3.0, step=0.25)
 
 st.sidebar.header("Simulation")
@@ -300,13 +314,14 @@ barriere_protection = barriere_protection_pct / 100
 barriere_coupon = barriere_coupon_pct / 100
 coupon_taux = coupon_taux_pct / 100
 volatilite = volatilite_pct / 100
+taux_dividende = taux_dividende_pct / 100
 taux_sans_risque = taux_sans_risque_pct / 100
 
 args_produit = (
     spot_initial, barriere_rappel, barriere_protection, barriere_coupon,
     coupon_taux, maturite_annees, frequence_observations_par_an,
 )
-args_marche = (taux_sans_risque, volatilite)
+args_marche = (taux_sans_risque, volatilite, taux_dividende)
 
 # ============================================================================
 # Onglets

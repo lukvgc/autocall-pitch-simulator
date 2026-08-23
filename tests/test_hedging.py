@@ -11,7 +11,8 @@ from hedging.delta_hedging import simuler_hedging, simuler_hedging_multi
 
 TAUX_SANS_RISQUE = 0.03
 VOLATILITE = 0.20
-SPOT_INITIAL = 100.0
+TAUX_DIVIDENDE = 0.0035
+SPOT_INITIAL = 309.42
 # Simulations réduites pour des tests rapides : cf. la remarque sur la
 # performance dans hedging/delta_hedging.py (le repricing local est répété
 # à chaque date de rebalancing).
@@ -41,6 +42,7 @@ def test_hedging_pnl_quasi_nul_sur_trajectoire_a_rappel_garanti(params_autocall)
         frequence_rebalancing_par_an=12,
         nombre_pas_par_an=nb_pas_par_an,
         nombre_simulations_pricing_locale=NOMBRE_SIMULATIONS_PRICING_LOCALE,
+        taux_dividende=TAUX_DIVIDENDE,
     )
 
     # Le produit doit être rappelé dès la première date d'observation
@@ -66,6 +68,7 @@ def test_hedging_serie_temporelle_coherente(params_autocall):
         frequence_rebalancing_par_an=12,
         nombre_pas_par_an=nb_pas_par_an,
         nombre_simulations_pricing_locale=NOMBRE_SIMULATIONS_PRICING_LOCALE,
+        taux_dividende=TAUX_DIVIDENDE,
     )
 
     assert len(resultat["temps"]) == len(resultat["delta"]) == len(resultat["valeur_portefeuille"]) == len(resultat["pnl"])
@@ -84,7 +87,8 @@ def test_hedging_multi_pnl_moyen_proche_de_zero(params_autocall):
     -- doit être non nulle).
     """
     params_pricing = dict(
-        spot_initial=SPOT_INITIAL, taux_sans_risque=TAUX_SANS_RISQUE, volatilite=VOLATILITE, graine=123
+        spot_initial=SPOT_INITIAL, taux_sans_risque=TAUX_SANS_RISQUE, volatilite=VOLATILITE,
+        taux_dividende=TAUX_DIVIDENDE, graine=123,
     )
 
     stats = simuler_hedging_multi(

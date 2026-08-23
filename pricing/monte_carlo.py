@@ -20,14 +20,23 @@ def simuler_trajectoires_gbm(
     maturite_annees,
     nombre_pas_par_an,
     graine=None,
+    taux_dividende=0.0,
 ):
     """
     Simule N trajectoires d'un mouvement brownien géométrique (GBM) sous la
     mesure risque-neutre, entièrement en matriciel (aucune boucle Python sur
     les trajectoires).
 
-    dS_t = r * S_t * dt + sigma * S_t * dW_t
-    => S_t = S_0 * exp((r - sigma^2/2) * t + sigma * W_t)
+    dS_t = (r - q) * S_t * dt + sigma * S_t * dW_t
+    => S_t = S_0 * exp((r - q - sigma^2/2) * t + sigma * W_t)
+
+    Le sous-jacent est une action (AAPL) qui verse un dividende : sous la
+    mesure risque-neutre, un détenteur de l'action perçoit ce dividende en
+    plus de l'appréciation du prix, donc le prix seul ne peut pas driver au
+    taux sans risque complet r — sinon on créerait un arbitrage (détenir
+    l'action rapporterait strictement plus que le taux sans risque, dividende
+    inclus). Le drift du PRIX est donc r - q (`taux_dividende` = q), le
+    dividende étant retranché comme un "rendement" versé séparément du prix.
 
     Retourne une matrice numpy de forme (nombre_simulations, nombre_pas + 1),
     la colonne 0 correspondant à t=0 (spot_initial) pour chaque trajectoire.
@@ -43,9 +52,9 @@ def simuler_trajectoires_gbm(
     chocs = rng.standard_normal((nombre_simulations, nombre_pas))
 
     # Rendements log sur chaque pas de temps, sous la mesure risque-neutre
-    # (drift r - sigma^2/2, diffusion sigma * sqrt(dt))
+    # (drift r - q - sigma^2/2, diffusion sigma * sqrt(dt))
     rendements_log = (
-        taux_sans_risque - 0.5 * volatilite**2
+        taux_sans_risque - taux_dividende - 0.5 * volatilite**2
     ) * dt + volatilite * np.sqrt(dt) * chocs
 
     # Cumul des rendements log le long du temps (axis=1) pour obtenir
@@ -96,6 +105,7 @@ def pricer_autocall(
     graine=None,
     spot_reference_barrieres=None,
     retourner_details=False,
+    taux_dividende=0.0,
 ):
     """
     Price un Phoenix Autocall par Monte Carlo.
@@ -111,6 +121,14 @@ def pricer_autocall(
         risque-neutre de la simulation et comme taux d'actualisation.
     volatilite : float
         Volatilité annualisée du sous-jacent.
+    taux_dividende : float
+        Rendement du dividende annualisé du sous-jacent (ex : ~0.0035 pour
+        AAPL, cf. data/market_data.recuperer_dividende_yield). Réduit le
+        drift risque-neutre de la simulation (r - q au lieu de r) : une
+        action qui verse un dividende s'apprécie moins vite en moyenne que
+        le taux sans risque, la différence étant restituée au détenteur
+        sous forme de dividende plutôt que de plus-value. Par défaut 0.0
+        (pas de dividende).
     params_autocall : dict
         Paramètres du produit transmis à `PhoenixAutocall` (tous les
         paramètres du constructeur sauf `spot_initial`) : barriere_rappel,
@@ -175,6 +193,7 @@ def pricer_autocall(
         produit.maturite_annees,
         nombre_pas_par_an,
         graine,
+        taux_dividende=taux_dividende,
     )
 
     # Étape 2 : on ne garde que les prix aux dates d'observation du produit
@@ -245,12 +264,17 @@ def pricer_autocall(
 
 if __name__ == "__main__":
     # Exemple d'utilisation avec des paramètres réalistes de pricing et le
-    # produit de référence du projet : EuroStoxx 50, spot 100, rappel 100%,
+    # produit de référence du projet : action Apple Inc. (AAPL), spot
+    # ~309.42 (dernier prix récupéré via Twelve Data), rappel 100%,
     # protection 60%, coupon 60%, coupon 8%/an, maturité 3 ans, observations
     # ANNUELLES (3 dates d'observation, fin d'année 1/2/3). La trajectoire
     # sous-jacente est simulée à un pas fin (252 pas/an, cf. nombre_pas_par_an
     # ci-dessous) pour la précision de la diffusion, mais les barrières de
     # rappel et de coupon ne sont vérifiées qu'à ces 3 dates annuelles.
+    #
+    # taux_dividende = 0.35% : rendement du dividende annuel prospectif
+    # d'AAPL (Twelve Data, endpoint /statistics, forward_annual_dividend_yield,
+    # relevé le 23/08/2026 — https://twelvedata.com, plan gratuit).
     params_autocall = dict(
         barriere_rappel=1.0,
         barriere_protection=0.6,
@@ -263,9 +287,10 @@ if __name__ == "__main__":
 
     resultats = pricer_autocall(
         nombre_simulations=10_000,
-        spot_initial=100,
+        spot_initial=309.42,
         taux_sans_risque=0.03,
         volatilite=0.20,
+        taux_dividende=0.0035,
         params_autocall=params_autocall,
         nombre_pas_par_an=252,
         graine=42,

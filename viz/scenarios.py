@@ -124,7 +124,7 @@ def plot_trajectoires_exemple(params_pricing, params_autocall, nombre_trajectoir
     ----------
     params_pricing : dict
         spot_initial, taux_sans_risque, volatilite, et optionnellement
-        nombre_pas_par_an, graine.
+        nombre_pas_par_an, graine, taux_dividende.
     params_autocall : dict
         Paramètres du produit (sans spot_initial).
     nombre_trajectoires : int
@@ -139,6 +139,7 @@ def plot_trajectoires_exemple(params_pricing, params_autocall, nombre_trajectoir
     spot_initial = params_pricing.pop("spot_initial")
     nombre_pas_par_an = params_pricing.pop("nombre_pas_par_an", 252)
     graine = params_pricing.pop("graine", None)
+    taux_dividende = params_pricing.pop("taux_dividende", 0.0)
 
     produit = PhoenixAutocall(spot_initial=spot_initial, **params_autocall)
 
@@ -150,6 +151,7 @@ def plot_trajectoires_exemple(params_pricing, params_autocall, nombre_trajectoir
         produit.maturite_annees,
         nombre_pas_par_an,
         graine,
+        taux_dividende=taux_dividende,
     )
     prix_observations = extraire_prix_observations(
         trajectoires, produit.maturite_annees, produit.frequence_observations_par_an, nombre_pas_par_an
@@ -209,7 +211,7 @@ def plot_trajectoires_exemple(params_pricing, params_autocall, nombre_trajectoir
     return fig
 
 
-def plot_profil_delta(range_spots, params_pricing, params_autocall, spot_reference_barrieres=100):
+def plot_profil_delta(range_spots, params_pricing, params_autocall, spot_reference_barrieres=309.42):
     """
     Profil de delta en fonction du spot initial (calculé à l'étape 4 via
     `calculer_profil_delta`), avec les barrières marquées, pour visualiser
@@ -228,8 +230,8 @@ def plot_profil_delta(range_spots, params_pricing, params_autocall, spot_referen
         Paramètres du produit (sans spot_initial).
     spot_reference_barrieres : float
         Niveau de fixing auquel les barrières du produit restent ancrées
-        pendant tout le profil (par défaut 100, le spot de référence du
-        produit du projet).
+        pendant tout le profil (par défaut 309.42, le spot de référence
+        AAPL du produit du projet).
 
     Retourne
     -------
@@ -273,7 +275,7 @@ def plot_distribution_prix(nombre_simulations, params_pricing, params_autocall):
     nombre_simulations : int
     params_pricing : dict
         spot_initial, taux_sans_risque, volatilite, et optionnellement
-        nombre_pas_par_an, graine.
+        nombre_pas_par_an, graine, taux_dividende.
     params_autocall : dict
         Paramètres du produit (sans spot_initial).
 
@@ -333,9 +335,15 @@ def plot_distribution_prix(nombre_simulations, params_pricing, params_autocall):
 
 
 if __name__ == "__main__":
-    # Produit et hypothèses de marché de référence du projet : EuroStoxx 50,
-    # spot 100, rappel 100%, protection 60%, coupon 60%, coupon 8%/an,
-    # maturité 3 ans, observations annuelles, vol 20%, taux sans risque 3%.
+    # Produit et hypothèses de marché de référence du projet : action Apple
+    # Inc. (AAPL), spot 309.42 (dernier prix récupéré via Twelve Data),
+    # rappel 100%, protection 60%, coupon 60%, coupon 8%/an, maturité 3 ans,
+    # observations annuelles, vol 20%, taux sans risque 3%, taux de
+    # dividende 0.35% (dividende prospectif AAPL, Twelve Data /statistics,
+    # relevé le 23/08/2026).
+    SPOT_INITIAL = 309.42
+    TAUX_DIVIDENDE = 0.0035
+
     params_autocall = dict(
         barriere_rappel=1.0,
         barriere_protection=0.6,
@@ -345,12 +353,13 @@ if __name__ == "__main__":
         frequence_observations_par_an=1,
         notional=100,
     )
-    params_autocall_avec_spot = dict(params_autocall, spot_initial=100)
+    params_autocall_avec_spot = dict(params_autocall, spot_initial=SPOT_INITIAL)
 
     params_pricing_avec_spot = dict(
-        spot_initial=100,
+        spot_initial=SPOT_INITIAL,
         taux_sans_risque=0.03,
         volatilite=0.20,
+        taux_dividende=TAUX_DIVIDENDE,
         nombre_pas_par_an=252,
         graine=42,
     )
@@ -358,6 +367,7 @@ if __name__ == "__main__":
         nombre_simulations=10_000,
         taux_sans_risque=0.03,
         volatilite=0.20,
+        taux_dividende=TAUX_DIVIDENDE,
         nombre_pas_par_an=252,
         graine=42,
     )
@@ -373,8 +383,8 @@ if __name__ == "__main__":
     fig2.savefig(dossier_output / "trajectoires_exemple.png", dpi=150)
     print(f"Enregistré : {dossier_output / 'trajectoires_exemple.png'}")
 
-    range_spots = np.linspace(60, 140, 33)
-    fig3 = plot_profil_delta(range_spots, params_pricing_sans_spot, params_autocall)
+    range_spots = np.linspace(0.6 * SPOT_INITIAL, 1.4 * SPOT_INITIAL, 33)
+    fig3 = plot_profil_delta(range_spots, params_pricing_sans_spot, params_autocall, spot_reference_barrieres=SPOT_INITIAL)
     fig3.savefig(dossier_output / "profil_delta.png", dpi=150)
     print(f"Enregistré : {dossier_output / 'profil_delta.png'}")
 

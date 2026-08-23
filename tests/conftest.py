@@ -15,8 +15,8 @@ def params_autocall():
     """
     Paramètres du produit de référence du projet (sans spot_initial, celui-ci
     étant fourni séparément par les fonctions de pricing/greeks/hedging) :
-    EuroStoxx 50, rappel 100%, protection 60%, coupon 60%, coupon 8%/an,
-    maturité 3 ans, observations annuelles, notional 100.
+    action Apple Inc. (AAPL), rappel 100%, protection 60%, coupon 60%,
+    coupon 8%/an, maturité 3 ans, observations annuelles, notional 100.
     """
     return dict(
         barriere_rappel=1.0,
@@ -31,7 +31,14 @@ def params_autocall():
 
 @pytest.fixture
 def spot_initial():
-    return 100.0
+    """Dernier spot AAPL récupéré via Twelve Data (23/08/2026)."""
+    return 309.42
+
+
+@pytest.fixture
+def taux_dividende():
+    """Rendement du dividende prospectif AAPL (Twelve Data /statistics, 23/08/2026)."""
+    return 0.0035
 
 
 @pytest.fixture

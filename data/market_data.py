@@ -21,9 +21,9 @@ DOSSIER_CACHE = Path(__file__).resolve().parent / "cache"
 DUREE_VALIDITE_CACHE = timedelta(hours=4)
 URL_BASE = "https://api.twelvedata.com"
 
-# Symbole Twelve Data pour l'indice EURO STOXX 50 (vérifié sur
-# twelvedata.com/indices : "ESTX 50 PR.EUR (STOXX50E, Europe)")
-SYMBOLE_EUROSTOXX50 = "STOXX50E"
+# Symbole Twelve Data pour l'action Apple Inc. (NASDAQ), sous-jacent de
+# référence du projet.
+SYMBOLE_AAPL = "AAPL"
 
 
 class ErreurMarketData(Exception):
@@ -134,7 +134,7 @@ def _appeler_api(endpoint, params):
 def recuperer_spot_actuel(symbole):
     """
     Retourne le dernier prix de clôture disponible pour `symbole` (ex :
-    SYMBOLE_EUROSTOXX50 pour l'EuroStoxx 50).
+    SYMBOLE_AAPL pour l'action Apple Inc.).
 
     Le résultat est mis en cache localement (data/cache/) pendant 4h : un
     relancement du dashboard dans cet intervalle ne consomme pas de quota
@@ -179,6 +179,36 @@ def recuperer_historique_prix(symbole, nombre_jours=252):
     return np.array(prix, dtype=float)
 
 
+def recuperer_dividende_yield(symbole):
+    """
+    Retourne le rendement du dividende annualisé (en décimal, ex : 0.0035
+    pour 0.35%) de `symbole`, via l'endpoint /statistics de Twelve Data
+    (`dividends_and_splits.forward_annual_dividend_yield`, ou le rendement
+    "trailing" si le prospectif est indisponible). Même mécanisme de cache
+    local (4h) que les autres fonctions de ce module.
+    """
+    nom_cache = f"dividende_{symbole}"
+    valeur_cache = _lire_cache(nom_cache)
+    if valeur_cache is not None:
+        return valeur_cache["rendement"]
+
+    donnees = _appeler_api("statistics", {"symbol": symbole})
+    try:
+        dividendes = donnees["statistics"]["dividends_and_splits"]
+    except (KeyError, TypeError):
+        raise ErreurMarketData(f"Réponse inattendue de l'API Twelve Data pour le symbole '{symbole}' : {donnees}")
+
+    rendement = dividendes.get("forward_annual_dividend_yield")
+    if rendement is None:
+        rendement = dividendes.get("trailing_annual_dividend_yield")
+    if rendement is None:
+        raise ErreurMarketData(f"Aucun rendement de dividende disponible pour le symbole '{symbole}'.")
+
+    rendement = float(rendement)
+    _ecrire_cache(nom_cache, {"rendement": rendement})
+    return rendement
+
+
 def calculer_volatilite_historique(historique_prix, jours_par_an=252):
     """
     Volatilité annualisée estimée à partir des log-rendements journaliers
@@ -196,10 +226,10 @@ def calculer_volatilite_historique(historique_prix, jours_par_an=252):
 
 if __name__ == "__main__":
     try:
-        spot = recuperer_spot_actuel(SYMBOLE_EUROSTOXX50)
-        print(f"Spot actuel EuroStoxx 50 ({SYMBOLE_EUROSTOXX50}) : {spot}")
+        spot = recuperer_spot_actuel(SYMBOLE_AAPL)
+        print(f"Spot actuel AAPL ({SYMBOLE_AAPL}) : {spot}")
 
-        historique = recuperer_historique_prix(SYMBOLE_EUROSTOXX50, nombre_jours=252)
+        historique = recuperer_historique_prix(SYMBOLE_AAPL, nombre_jours=252)
         print(
             f"Historique récupéré : {len(historique)} prix "
             f"(du {historique[0]:.2f} au {historique[-1]:.2f})"
@@ -207,5 +237,8 @@ if __name__ == "__main__":
 
         volatilite = calculer_volatilite_historique(historique)
         print(f"Volatilité historique annualisée : {volatilite:.2%}")
+
+        dividende = recuperer_dividende_yield(SYMBOLE_AAPL)
+        print(f"Rendement du dividende (prospectif) : {dividende:.2%}")
     except ErreurMarketData as exc:
         print(f"Erreur de récupération des données de marché : {exc}")

@@ -114,7 +114,7 @@ def _feuille_termes(ws, params_autocall):
 
     frequence = params_autocall["frequence_observations_par_an"]
     lignes = [
-        ("Sous-jacent", params_autocall.get("nom_sous_jacent", "Indice de référence")),
+        ("Sous-jacent", params_autocall.get("nom_sous_jacent", "Action de référence")),
         ("Spot initial", params_autocall["spot_initial"]),
         ("Barrière de rappel", f"{params_autocall['barriere_rappel']:.0%}"),
         ("Barrière de protection", f"{params_autocall['barriere_protection']:.0%}"),
@@ -321,8 +321,8 @@ def generer_pitch_excel(params_autocall, resultats_pricing, resultats_greeks, ch
         à la convention utilisée dans pricing/greeks/hedging où il est
         fourni séparément) : ce classeur affiche et utilise le spot comme
         une caractéristique du produit à part entière. Peut optionnellement
-        contenir `nom_sous_jacent` (ex : "EuroStoxx 50") pour l'afficher en
-        Feuille 1 ; à défaut, un libellé générique est utilisé.
+        contenir `nom_sous_jacent` (ex : "Apple Inc. (AAPL)") pour
+        l'afficher en Feuille 1 ; à défaut, un libellé générique est utilisé.
     resultats_pricing : dict
         Le dict retourné par `pricing.monte_carlo.pricer_autocall` (clés
         prix_moyen_pct_notionnel, intervalle_confiance_95,
@@ -366,12 +366,15 @@ if __name__ == "__main__":
     from pricing.monte_carlo import pricer_autocall
     from viz.scenarios import plot_profil_delta
 
-    # Produit et hypothèses de marché de référence du projet : EuroStoxx 50,
-    # spot 100, rappel 100%, protection 60%, coupon 60%, coupon 8%/an,
-    # maturité 3 ans, observations annuelles, vol 20%, taux sans risque 3%.
+    # Produit et hypothèses de marché de référence du projet : action Apple
+    # Inc. (AAPL), spot 309.42 (dernier prix récupéré via Twelve Data),
+    # rappel 100%, protection 60%, coupon 60%, coupon 8%/an, maturité 3 ans,
+    # observations annuelles, vol 20%, taux sans risque 3%, taux de
+    # dividende 0.35% (dividende prospectif AAPL, Twelve Data /statistics,
+    # relevé le 23/08/2026).
     params_autocall = dict(
-        nom_sous_jacent="EuroStoxx 50",
-        spot_initial=100,
+        nom_sous_jacent="Apple Inc. (AAPL)",
+        spot_initial=309.42,
         barriere_rappel=1.0,
         barriere_protection=0.6,
         barriere_coupon=0.6,
@@ -387,6 +390,7 @@ if __name__ == "__main__":
 
     TAUX_SANS_RISQUE = 0.03
     VOLATILITE = 0.20
+    TAUX_DIVIDENDE = 0.0035
     NOMBRE_SIMULATIONS = 10_000
     GRAINE = 42
 
@@ -395,18 +399,20 @@ if __name__ == "__main__":
         spot_initial=params_autocall["spot_initial"],
         taux_sans_risque=TAUX_SANS_RISQUE,
         volatilite=VOLATILITE,
+        taux_dividende=TAUX_DIVIDENDE,
         params_autocall=params_autocall_sans_spot,
         graine=GRAINE,
     )
 
     params_pricing_delta = dict(
-        nombre_simulations=NOMBRE_SIMULATIONS, taux_sans_risque=TAUX_SANS_RISQUE, volatilite=VOLATILITE, graine=GRAINE
+        nombre_simulations=NOMBRE_SIMULATIONS, taux_sans_risque=TAUX_SANS_RISQUE, volatilite=VOLATILITE,
+        taux_dividende=TAUX_DIVIDENDE, graine=GRAINE,
     )
     delta = calculer_delta(params_autocall["spot_initial"], params_pricing_delta, params_autocall_sans_spot)
 
     params_pricing_vega = dict(
         nombre_simulations=NOMBRE_SIMULATIONS, spot_initial=params_autocall["spot_initial"],
-        taux_sans_risque=TAUX_SANS_RISQUE, graine=GRAINE,
+        taux_sans_risque=TAUX_SANS_RISQUE, taux_dividende=TAUX_DIVIDENDE, graine=GRAINE,
     )
     vega = calculer_vega(VOLATILITE, params_pricing_vega, params_autocall_sans_spot)
 

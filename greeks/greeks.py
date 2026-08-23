@@ -231,9 +231,11 @@ def calculer_profil_delta(
 
 
 if __name__ == "__main__":
-    # Produit de référence du projet : EuroStoxx 50, spot 100, rappel 100%,
+    # Produit de référence du projet : action Apple Inc. (AAPL), spot
+    # 309.42 (dernier prix récupéré via Twelve Data), rappel 100%,
     # protection 60%, coupon 60%, coupon 8%/an, maturité 3 ans, observations
-    # annuelles (3 dates).
+    # annuelles (3 dates). taux_dividende = 0.35% (dividende prospectif
+    # AAPL, Twelve Data /statistics, relevé le 23/08/2026).
     params_autocall = dict(
         barriere_rappel=1.0,
         barriere_protection=0.6,
@@ -248,21 +250,23 @@ if __name__ == "__main__":
         nombre_simulations=10_000,
         taux_sans_risque=0.03,
         volatilite=0.20,
+        taux_dividende=0.0035,
         nombre_pas_par_an=252,
         graine=42,
     )
 
     delta = calculer_delta(
-        spot_initial=100,
+        spot_initial=309.42,
         params_pricing=params_pricing_delta,
         params_autocall=params_autocall,
     )
-    print(f"Delta au spot de référence (100) : {delta:.4f}")
+    print(f"Delta au spot de référence (309.42) : {delta:.4f}")
 
     params_pricing_vega = dict(
         nombre_simulations=10_000,
-        spot_initial=100,
+        spot_initial=309.42,
         taux_sans_risque=0.03,
+        taux_dividende=0.0035,
         nombre_pas_par_an=252,
         graine=42,
     )
@@ -276,7 +280,7 @@ if __name__ == "__main__":
 
     # Profil de delta de 60% à 140% du spot de référence, pour visualiser
     # les zones de non-linéarité autour des barrières (60% et 100%)
-    spot_reference = 100
+    spot_reference = 309.42
     range_spots = np.linspace(0.6 * spot_reference, 1.4 * spot_reference, 17)
     profil_delta = calculer_profil_delta(
         range_spots=range_spots,
