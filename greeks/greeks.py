@@ -9,7 +9,10 @@ sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 import numpy as np
 
-from pricing.monte_carlo import pricer_autocall
+from engine.payoff import PhoenixAutocall
+from pricing.monte_carlo import extraire_prix_observations, pricer_autocall, simuler_trajectoires_gbm
+
+UN_JOUR_EN_ANNEES = 1 / 365
 
 
 def calculer_delta(spot_initial, params_pricing, params_autocall, bump=0.01):
@@ -147,6 +150,195 @@ def calculer_vega(volatilite, params_pricing, params_autocall, bump=0.01):
     return (prix_up - prix_down) / (2 * bump)
 
 
+def calculer_gamma(spot_initial, params_pricing, params_autocall, bump=0.01):
+    """
+    Gamma du produit par différences finies centrées (bump-and-reprice) :
+    dérivée SECONDE du prix par rapport au spot, obtenue avec trois
+    repricings (spot bumpé vers le haut, spot inchangé au centre, spot
+    bumpé vers le bas) plutôt que deux comme pour le delta.
+
+    Intuition financière : le gamma mesure à quelle vitesse le DELTA
+    lui-même varie quand le spot bouge. Comme le montre
+    `calculer_profil_delta`, le delta d'un Phoenix Autocall varie très vite
+    (pic, puis passage par zéro) juste autour des barrières, à cause des
+    sauts de valeur du payoff (rappel, coupon, protection) : le gamma y est
+    donc élevé en valeur absolue. Un gamma élevé signifie concrètement,
+    pour le desk, que le delta calculé aujourd'hui devient rapidement
+    obsolète si le spot bouge un peu — c'est la cause directe du "gap
+    risk" quantifié dans hedging/delta_hedging.py : plus le gamma est
+    fort près d'une barrière, plus un rebalancing peu fréquent laisse le
+    desk mal couvert entre deux dates. Loin des barrières, le gamma est
+    proche de zéro (le delta y varie doucement, cf. le profil de delta).
+
+    Paramètres
+    ----------
+    spot_initial : float
+        Spot de référence autour duquel on calcule le gamma (centre du
+        bump et, sauf indication contraire, niveau de fixing des barrières,
+        cf. `calculer_delta`).
+    params_pricing : dict
+        Arguments de `pricer_autocall` autres que `spot_initial` et
+        `params_autocall`.
+    params_autocall : dict
+        Paramètres du produit transmis à `pricer_autocall`.
+    bump : float
+        Amplitude relative du bump sur le spot (ex : 0.01 = +/-1%).
+
+    Retourne
+    -------
+    float : gamma = (prix_up - 2*prix_central + prix_down) / (spot_initial * bump)^2
+    """
+    params_pricing = dict(params_pricing)  # copie pour ne pas modifier l'appelant
+
+    # Même graine pour les TROIS repricings (up, centre, down) : le gamma
+    # est une différence de second ordre, beaucoup plus fine que celle du
+    # delta — sans nombres aléatoires communs, le bruit Monte Carlo
+    # indépendant de chaque prix la noierait complètement.
+    graine = params_pricing.pop("graine", None)
+    if graine is None:
+        graine = int(np.random.default_rng().integers(0, 2**31 - 1))
+
+    # Même logique que calculer_delta : les barrières restent ancrées au
+    # spot de fixing d'origine, indépendamment du spot bumpé.
+    spot_reference_barrieres = params_pricing.pop("spot_reference_barrieres", spot_initial)
+
+    spot_up = spot_initial * (1 + bump)
+    spot_down = spot_initial * (1 - bump)
+
+    resultat_up = pricer_autocall(
+        spot_initial=spot_up,
+        spot_reference_barrieres=spot_reference_barrieres,
+        params_autocall=params_autocall,
+        graine=graine,
+        **params_pricing,
+    )
+    resultat_central = pricer_autocall(
+        spot_initial=spot_initial,
+        spot_reference_barrieres=spot_reference_barrieres,
+        params_autocall=params_autocall,
+        graine=graine,
+        **params_pricing,
+    )
+    resultat_down = pricer_autocall(
+        spot_initial=spot_down,
+        spot_reference_barrieres=spot_reference_barrieres,
+        params_autocall=params_autocall,
+        graine=graine,
+        **params_pricing,
+    )
+
+    prix_up = resultat_up["prix_moyen_pct_notionnel"]
+    prix_central = resultat_central["prix_moyen_pct_notionnel"]
+    prix_down = resultat_down["prix_moyen_pct_notionnel"]
+
+    return (prix_up - 2 * prix_central + prix_down) / (spot_initial * bump) ** 2
+
+
+def calculer_theta(params_pricing, params_autocall, bump_jours=1):
+    """
+    Theta du produit : perte de valeur mécanique par jour qui passe (à
+    spot et volatilité inchangés), en % du notionnel.
+
+    Intuition financière : le theta mesure combien de valeur le produit
+    perd (ou gagne) chaque jour, uniquement parce que le temps avance et
+    qu'il reste une date d'observation de moins à venir. Pour un Phoenix
+    Autocall, le theta est généralement positif (le produit "perd de la
+    valeur temps") : plus la maturité approche, moins il reste
+    d'occasions de percevoir un coupon ou d'être rappelé, et l'incertitude
+    sur le sort du capital (protégé ou perte) se résout plus vite. Une
+    valeur négative signifierait au contraire un léger gain de valeur
+    mécanique ce jour-là.
+
+    Différence de méthode avec calculer_delta/calculer_vega/calculer_gamma
+    -------------------------------------------------------------------
+    On ne peut PAS se contenter d'appeler `pricer_autocall` deux fois avec
+    une `maturite_annees` différente de 1 jour (1/365), contrairement au
+    spot ou à la vol. `pricer_autocall` dérive son nombre de pas de
+    simulation directement de `maturite_annees`
+    (nombre_pas = round(maturite_annees * nombre_pas_par_an)) : réduire la
+    maturité d'un jour change ce nombre de pas, ce qui décale l'alignement
+    des tirages aléatoires entre les deux appels — même avec la même
+    graine, un générateur rempli en (N simulations x nombre_pas) ne
+    retombe pas sur les mêmes valeurs quand nombre_pas change (vérifié
+    empiriquement : le bruit Monte Carlo entre les deux prix dépassait
+    largement le signal recherché, qui ne représente qu'un seul jour sur
+    plusieurs années). On simule donc UNE seule trajectoire, à la maturité
+    normale, et on compare le prix obtenu en lisant les dates d'observation
+    normalement à celui obtenu en les lisant `bump_jours` plus tôt sur
+    cette MÊME trajectoire (mêmes chocs aléatoires du début à la fin) :
+    cela isole proprement l'effet du temps qui passe du bruit
+    d'échantillonnage, exactement dans l'esprit du bump-and-reprice à
+    graine commune utilisé partout ailleurs dans ce module.
+
+    Ce theta ne capture que l'effet d'un déplacement d'un jour des dates
+    d'observation elles-mêmes : pour un produit à barrières observées
+    ponctuellement (pas en continu), cet effet ne devient significatif que
+    pour les trajectoires dont le sort (rappel ou non, coupon ou non) est
+    sur le point de basculer ce jour précis — le signal est donc
+    naturellement faible et peut rester bruyant même avec un grand nombre
+    de simulations.
+
+    Paramètres
+    ----------
+    params_pricing : dict
+        Arguments de `pricer_autocall` (nombre_simulations, spot_initial,
+        taux_sans_risque, volatilite, et optionnellement taux_dividende,
+        nombre_pas_par_an, graine...).
+    params_autocall : dict
+        Paramètres du produit transmis à `pricer_autocall`.
+    bump_jours : int
+        Nombre de jours dont on avance la lecture des dates d'observation
+        (1 par défaut, comme demandé).
+
+    Retourne
+    -------
+    float : theta = prix_moyen_maturite_normale - prix_moyen_maturite_raccourcie,
+        en % du notionnel perdu par `bump_jours` jour(s) (theta > 0 = perte de valeur).
+    """
+    params_pricing = dict(params_pricing)
+
+    graine = params_pricing.pop("graine", None)
+    if graine is None:
+        graine = int(np.random.default_rng().integers(0, 2**31 - 1))
+
+    spot_initial = params_pricing.pop("spot_initial")
+    taux_sans_risque = params_pricing.pop("taux_sans_risque")
+    volatilite = params_pricing.pop("volatilite")
+    taux_dividende = params_pricing.pop("taux_dividende", 0.0)
+    nombre_pas_par_an = params_pricing.pop("nombre_pas_par_an", 252)
+    nombre_simulations = params_pricing.pop("nombre_simulations")
+
+    produit = PhoenixAutocall(spot_initial=spot_initial, **params_autocall)
+
+    trajectoires = simuler_trajectoires_gbm(
+        nombre_simulations, spot_initial, taux_sans_risque, volatilite,
+        produit.maturite_annees, nombre_pas_par_an, graine, taux_dividende=taux_dividende,
+    )
+
+    # Indices de pas correspondant aux dates d'observation, à la date
+    # normale et décalées de `bump_jours` plus tôt sur la MÊME trajectoire
+    dates_annees = np.arange(1, produit.nb_observations + 1) / produit.frequence_observations_par_an
+    indices_normal = np.round(dates_annees * nombre_pas_par_an).astype(int)
+    decalage_pas = max(1, round(bump_jours * UN_JOUR_EN_ANNEES * nombre_pas_par_an))
+    indices_raccourci = np.clip(indices_normal - decalage_pas, 0, trajectoires.shape[1] - 1)
+
+    prix_observations_normal = trajectoires[:, indices_normal]
+    prix_observations_raccourci = trajectoires[:, indices_raccourci]
+
+    def _prix_moyen_pct_notionnel(prix_observations):
+        valeurs_actualisees = np.empty(nombre_simulations)
+        for i in range(nombre_simulations):
+            montant, date_arret, _ = produit.calculer_payoff(prix_observations[i])
+            temps_actualisation = (date_arret + 1) / produit.frequence_observations_par_an
+            valeurs_actualisees[i] = montant * np.exp(-taux_sans_risque * temps_actualisation)
+        return valeurs_actualisees.mean() / produit.notional * 100
+
+    prix_normal = _prix_moyen_pct_notionnel(prix_observations_normal)
+    prix_raccourci = _prix_moyen_pct_notionnel(prix_observations_raccourci)
+
+    return prix_normal - prix_raccourci
+
+
 def calculer_profil_delta(
     range_spots, params_pricing, params_autocall, bump=0.01, spot_reference_barrieres=None
 ):
@@ -277,6 +469,28 @@ if __name__ == "__main__":
         params_autocall=params_autocall,
     )
     print(f"Vega à la vol de référence (20%) : {vega:.4f} (pour 1 point de vol)")
+
+    gamma = calculer_gamma(
+        spot_initial=309.42,
+        params_pricing=params_pricing_delta,
+        params_autocall=params_autocall,
+    )
+    print(f"Gamma au spot de référence (309.42) : {gamma:.6f}")
+
+    params_pricing_theta = dict(
+        nombre_simulations=10_000,
+        spot_initial=309.42,
+        taux_sans_risque=0.03,
+        volatilite=0.20,
+        taux_dividende=0.0035,
+        nombre_pas_par_an=252,
+        graine=42,
+    )
+    theta = calculer_theta(
+        params_pricing=params_pricing_theta,
+        params_autocall=params_autocall,
+    )
+    print(f"Theta (perte de valeur par jour) : {theta:+.4f}% du notionnel/jour")
 
     # Profil de delta de 60% à 140% du spot de référence, pour visualiser
     # les zones de non-linéarité autour des barrières (60% et 100%)

@@ -24,7 +24,7 @@ from data.market_data import (
     recuperer_historique_prix,
     recuperer_spot_actuel,
 )
-from greeks.greeks import calculer_delta, calculer_profil_delta, calculer_vega
+from greeks.greeks import calculer_delta, calculer_gamma, calculer_profil_delta, calculer_theta, calculer_vega
 from hedging.delta_hedging import simuler_hedging_multi
 from pricing.monte_carlo import pricer_autocall
 from viz.scenarios import (
@@ -111,7 +111,16 @@ def calculer_greeks_actuels(spot_initial, barriere_rappel, barriere_protection, 
     )
     vega = calculer_vega(volatilite, params_pricing_vega, params_autocall)
 
-    return delta, vega, nombre_simulations_greeks
+    gamma = calculer_gamma(spot_initial, dict(params_pricing_delta), params_autocall)
+
+    params_pricing_theta = dict(
+        nombre_simulations=nombre_simulations_greeks, spot_initial=spot_initial,
+        taux_sans_risque=taux_sans_risque, volatilite=volatilite,
+        taux_dividende=taux_dividende, graine=GRAINE,
+    )
+    theta = calculer_theta(params_pricing_theta, params_autocall)
+
+    return delta, vega, gamma, theta, nombre_simulations_greeks
 
 
 @st.cache_data(show_spinner="Simulation du hedging desk (peut prendre une minute)...")
@@ -371,13 +380,30 @@ with onglet_scenarios:
 
 # --- Onglet Risque (Greeks) --------------------------------------------------
 with onglet_greeks:
-    delta, vega, nombre_simulations_greeks = calculer_greeks_actuels(*args_produit, *args_marche, nombre_simulations)
+    delta, vega, gamma, theta, nombre_simulations_greeks = calculer_greeks_actuels(*args_produit, *args_marche, nombre_simulations)
     if nombre_simulations_greeks < nombre_simulations:
         st.caption(f"Greeks calculés avec {nombre_simulations_greeks:,} simulations (plafonnées pour rester interactif).".replace(",", " "))
 
-    col1, col2 = st.columns(2)
-    col1.metric("Delta", f"{delta:+.4f}", help="Variation du prix (% du notionnel) pour 1% de variation du spot.")
+    col1, col2, col3, col4 = st.columns(4)
+    col1.metric("Delta", f"{delta:+.4f}", help="Variation du prix (% du notionnel) pour 1 unité de variation du spot.")
     col2.metric("Vega", f"{vega:+.3f}", help="Variation du prix (% du notionnel) pour 1 point de volatilité.")
+    col3.metric(
+        "Gamma", f"{gamma:+.6f}",
+        help=(
+            "Variation du delta pour 1 unité de variation du spot (dérivée seconde du prix). "
+            "Élevé près des barrières : le delta y devient rapidement obsolète si le spot bouge, "
+            "d'où le gap risk vu dans l'onglet Hedging desk."
+        ),
+    )
+    col4.metric(
+        "Theta", f"{theta:+.4f}",
+        help=(
+            "Perte de valeur du produit (% du notionnel) pour chaque jour qui passe, à spot et "
+            "volatilité inchangés : moins de dates d'observation restantes, incertitude sur le "
+            "capital qui se résout plus vite. Signal fin (un seul jour sur plusieurs années), "
+            "peut rester bruyant même avec beaucoup de simulations."
+        ),
+    )
 
     st.subheader("Profil de delta selon le spot")
     fig3 = fig_profil_delta(*args_produit, *args_marche, nombre_simulations)

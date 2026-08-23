@@ -90,6 +90,17 @@ def extraire_prix_observations(
     dates_observations_annees = np.arange(1, nb_observations + 1) / frequence_observations_par_an
     indices_pas = np.round(dates_observations_annees * nombre_pas_par_an).astype(int)
 
+    # Les dates d'observation ci-dessus sont dérivées de nb_observations
+    # (un entier obtenu par arrondi), pas directement de `maturite_annees` :
+    # si celle-ci n'est pas un multiple exact de 1/frequence_observations_par_an
+    # (ex : une maturité raccourcie de quelques jours pour un calcul de
+    # theta, cf. greeks/greeks.py), le dernier index calculé peut dépasser
+    # de un pas le nombre de colonnes réellement simulées. On le ramène au
+    # dernier pas disponible plutôt que de lever une IndexError : l'écart
+    # est au plus 1/nombre_pas_par_an d'année, négligeable devant l'usage
+    # visé (bump de plusieurs jours au minimum).
+    indices_pas = np.clip(indices_pas, 0, trajectoires.shape[1] - 1)
+
     # Sélection matricielle directe des colonnes correspondant aux dates
     # d'observation, pour toutes les trajectoires simultanément
     return trajectoires[:, indices_pas]
