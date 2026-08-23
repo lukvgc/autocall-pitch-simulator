@@ -16,6 +16,13 @@ import matplotlib.pyplot as plt
 import numpy as np
 import streamlit as st
 
+from data.market_data import (
+    ErreurMarketData,
+    SYMBOLE_EUROSTOXX50,
+    calculer_volatilite_historique,
+    recuperer_historique_prix,
+    recuperer_spot_actuel,
+)
 from greeks.greeks import calculer_delta, calculer_profil_delta, calculer_vega
 from hedging.delta_hedging import simuler_hedging_multi
 from pricing.monte_carlo import pricer_autocall
@@ -209,11 +216,59 @@ st.markdown(
 )
 
 # ============================================================================
+# Données de marché en direct (Twelve Data)
+# ============================================================================
+
+
+def _recuperer_donnees_marche():
+    """
+    Callback du bouton "Récupérer en direct" : va chercher le spot et la
+    volatilité historique (252 jours) sur Twelve Data, et pré-remplit les
+    widgets Spot initial / Volatilité (via st.session_state, lues par les
+    widgets grâce à leur `key`). En cas d'échec (clé API manquante, quota
+    dépassé, symbole non accessible sur le plan...), affiche un message
+    d'erreur clair et laisse les valeurs manuelles inchangées — le
+    dashboard reste utilisable sans connexion à l'API.
+    """
+    try:
+        spot = recuperer_spot_actuel(SYMBOLE_EUROSTOXX50)
+        historique = recuperer_historique_prix(SYMBOLE_EUROSTOXX50, nombre_jours=252)
+        volatilite = calculer_volatilite_historique(historique)
+    except ErreurMarketData as exc:
+        st.session_state["erreur_donnees_marche"] = str(exc)
+        st.session_state["info_donnees_marche"] = None
+        return
+
+    st.session_state["erreur_donnees_marche"] = None
+    st.session_state["spot_initial"] = float(spot)
+    st.session_state["volatilite_pct"] = min(60.0, max(5.0, round(volatilite * 100, 1)))
+    st.session_state["info_donnees_marche"] = (
+        f"Spot {spot:.2f} et vol {volatilite:.1%} récupérés (EuroStoxx 50, Twelve Data)."
+    )
+
+
+# ============================================================================
 # Barre latérale — paramètres
 # ============================================================================
 
+st.sidebar.header("Données de marché")
+st.sidebar.button(
+    "🔄 Récupérer spot & vol en direct",
+    on_click=_recuperer_donnees_marche,
+    help=(
+        "Récupère le dernier spot et la volatilité historique (252 jours) de "
+        f"l'EuroStoxx 50 ({SYMBOLE_EUROSTOXX50}) via Twelve Data, et pré-remplit "
+        "le spot initial et la volatilité ci-dessous. Nécessite TWELVE_DATA_API_KEY "
+        "dans .env ; résultat mis en cache 4h."
+    ),
+)
+if st.session_state.get("erreur_donnees_marche"):
+    st.sidebar.error(st.session_state["erreur_donnees_marche"])
+elif st.session_state.get("info_donnees_marche"):
+    st.sidebar.success(st.session_state["info_donnees_marche"])
+
 st.sidebar.header("Paramètres du produit")
-spot_initial = st.sidebar.number_input("Spot initial", min_value=1.0, value=100.0, step=1.0)
+spot_initial = st.sidebar.number_input("Spot initial", min_value=1.0, value=100.0, step=1.0, key="spot_initial")
 barriere_rappel_pct = st.sidebar.slider("Barrière de rappel (%)", 50, 150, 100, step=5)
 barriere_protection_pct = st.sidebar.slider("Barrière de protection (%)", 0, 100, 60, step=5)
 barriere_coupon_pct = st.sidebar.slider("Barrière de coupon (%)", 0, 100, 60, step=5)
@@ -223,7 +278,7 @@ frequence_label = st.sidebar.selectbox("Fréquence d'observation", ["Annuel", "S
 frequence_observations_par_an = {"Annuel": 1, "Semestriel": 2, "Trimestriel": 4}[frequence_label]
 
 st.sidebar.header("Hypothèses de marché")
-volatilite_pct = st.sidebar.slider("Volatilité (%)", 5.0, 60.0, 20.0, step=1.0)
+volatilite_pct = st.sidebar.slider("Volatilité (%)", 5.0, 60.0, 20.0, step=1.0, key="volatilite_pct")
 taux_sans_risque_pct = st.sidebar.slider("Taux sans risque (%)", -2.0, 10.0, 3.0, step=0.25)
 
 st.sidebar.header("Simulation")
