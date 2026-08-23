@@ -12,3 +12,7 @@ __pycache__/
 # Fichiers générés (régénérables via viz/scenarios.py et export/excel_export.py)
 output/*.png
 output/*.xlsx
+
+# Secrets et données de marché mises en cache (jamais poussés sur GitHub)
+.env
+data/cache/*.json
