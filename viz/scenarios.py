@@ -82,8 +82,15 @@ def plot_payoff_diagram(params_autocall):
     ax.plot(x_pct, payoffs_pct, color=BLEU_MARINE, linewidth=2.5, zorder=3)
     ax.axhline(100, color=GRIS, linewidth=1, linestyle=":", zorder=1)
 
-    # Barrières marquées par des lignes verticales annotées
+    # Barrières marquées par des lignes verticales annotées. Les trois
+    # barrières sont des paramètres indépendants : quand barriere_coupon >
+    # barriere_protection (cas du produit de référence, 70% vs 60%), la
+    # courbe ci-dessus a un vrai PALIER INTERMÉDIAIRE entre les deux — le
+    # capital est protégé (>= barriere_protection) mais le coupon de cette
+    # dernière période n'est pas versé (< barriere_coupon). On annote donc
+    # les TROIS barrières, pas seulement rappel et protection.
     niveau_rappel = produit.barriere_rappel * 100
+    niveau_coupon = produit.barriere_coupon * 100
     niveau_protection = produit.barriere_protection * 100
 
     # Coordonnées x en données, y en fraction des axes (0 à 1) : les
@@ -94,6 +101,15 @@ def plot_payoff_diagram(params_autocall):
     ax.axvline(niveau_rappel, color=ACCENT_BARRIERE, linestyle="--", linewidth=1.5, zorder=2)
     ax.text(
         niveau_rappel + 3, 0.90, f"Barrière de rappel\n({niveau_rappel:.0f}%)",
+        transform=transform_texte, color=ACCENT_BARRIERE, fontsize=9, fontweight="bold",
+    )
+
+    # Barrière de coupon : même famille de couleur que le rappel (les deux
+    # sont des seuils "à la hausse" qui augmentent ce que touche le
+    # client), mais un tireté différent pour la distinguer visuellement.
+    ax.axvline(niveau_coupon, color=ACCENT_BARRIERE, linestyle="-.", linewidth=1.5, zorder=2)
+    ax.text(
+        niveau_coupon + 3, 0.55, f"Barrière de coupon\n({niveau_coupon:.0f}%)",
         transform=transform_texte, color=ACCENT_BARRIERE, fontsize=9, fontweight="bold",
     )
 
@@ -193,10 +209,13 @@ def plot_trajectoires_exemple(params_pricing, params_autocall, nombre_trajectoir
             a_deja_legende_perte = True
 
     niveau_rappel = produit.barriere_rappel * spot_initial
+    niveau_coupon = produit.barriere_coupon * spot_initial
     niveau_protection = produit.barriere_protection * spot_initial
 
     ax.axhline(niveau_rappel, color=ACCENT_BARRIERE, linestyle="--", linewidth=1.3, zorder=1,
                label=f"Barrière de rappel ({produit.barriere_rappel:.0%})")
+    ax.axhline(niveau_coupon, color=ACCENT_BARRIERE, linestyle="-.", linewidth=1.3, zorder=1,
+               label=f"Barrière de coupon ({produit.barriere_coupon:.0%})")
     ax.axhline(niveau_protection, color=ROUGE_PERTE, linestyle="--", linewidth=1.3, zorder=1,
                label=f"Barrière de protection ({produit.barriere_protection:.0%})")
 
@@ -249,10 +268,13 @@ def plot_profil_delta(range_spots, params_pricing, params_autocall, spot_referen
     ax.axhline(0, color=GRIS, linewidth=1, zorder=1)
 
     niveau_rappel = params_autocall["barriere_rappel"] * spot_reference_barrieres
+    niveau_coupon = params_autocall["barriere_coupon"] * spot_reference_barrieres
     niveau_protection = params_autocall["barriere_protection"] * spot_reference_barrieres
 
     ax.axvline(niveau_rappel, color=ACCENT_BARRIERE, linestyle="--", linewidth=1.3, zorder=2,
                label=f"Barrière de rappel ({params_autocall['barriere_rappel']:.0%})")
+    ax.axvline(niveau_coupon, color=ACCENT_BARRIERE, linestyle="-.", linewidth=1.3, zorder=2,
+               label=f"Barrière de coupon ({params_autocall['barriere_coupon']:.0%})")
     ax.axvline(niveau_protection, color=ROUGE_PERTE, linestyle="--", linewidth=1.3, zorder=2,
                label=f"Barrière de protection ({params_autocall['barriere_protection']:.0%})")
 
@@ -337,7 +359,7 @@ def plot_distribution_prix(nombre_simulations, params_pricing, params_autocall):
 if __name__ == "__main__":
     # Produit et hypothèses de marché de référence du projet : action Apple
     # Inc. (AAPL), spot 309.42 (dernier prix récupéré via Twelve Data),
-    # rappel 100%, protection 60%, coupon 60%, coupon 8%/an, maturité 3 ans,
+    # rappel 100%, coupon 70%, protection 60%, coupon 8%/an, maturité 3 ans,
     # observations annuelles, vol 20%, taux sans risque 3%, taux de
     # dividende 0.35% (dividende prospectif AAPL, Twelve Data /statistics,
     # relevé le 23/08/2026).
@@ -347,7 +369,7 @@ if __name__ == "__main__":
     params_autocall = dict(
         barriere_rappel=1.0,
         barriere_protection=0.6,
-        barriere_coupon=0.6,
+        barriere_coupon=0.7,
         coupon_taux=0.08,
         maturite_annees=3,
         frequence_observations_par_an=1,

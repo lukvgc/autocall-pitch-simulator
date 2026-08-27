@@ -111,4 +111,30 @@ def test_capital_protege_a_maturite_sans_avoir_ete_rappele(produit):
 
     assert date_arret == produit.nb_observations - 1
     assert capital_protege is True
+
+
+def test_capital_protege_sans_coupon_zone_intermediaire(produit):
+    """
+    Barrière de coupon et barrière de protection sont deux paramètres
+    indépendants (cf. engine/payoff.py) : si le spot final se situe ENTRE
+    les deux (au-dessus de la protection, mais en dessous du coupon), le
+    capital doit être rendu intégralement... mais SANS le coupon de cette
+    dernière période. Ce scénario n'existe que parce que les deux barrières
+    sont distinctes (produit de référence : coupon 70%, protection 60%).
+    """
+    assert produit.barriere_coupon > produit.barriere_protection, (
+        "Ce test suppose barriere_coupon > barriere_protection (sinon la "
+        "zone intermédiaire n'existe pas sur ce produit)."
+    )
+    ratio_final = (produit.barriere_coupon + produit.barriere_protection) / 2  # pile entre les deux
+    trajectoire = np.zeros(produit.nb_observations)
+    trajectoire[-1] = produit.spot_initial * ratio_final
+
+    montant, date_arret, capital_protege = produit.calculer_payoff(trajectoire)
+
+    assert date_arret == produit.nb_observations - 1
+    assert capital_protege is True
+    # Capital protégé (= notional) SANS coupon (aucune date n'a atteint la
+    # barrière de coupon, y compris la dernière) : montant == notional pile.
+    assert montant == pytest.approx(produit.notional)
     assert montant >= produit.notional

@@ -40,6 +40,9 @@ def _creer_table(connexion):
             spot_sous_jacent REAL NOT NULL,
             volatilite_utilisee REAL NOT NULL,
             dividende_utilise REAL NOT NULL,
+            barriere_rappel REAL NOT NULL,          -- les 3 barrières sont stockées séparément (paramètres
+            barriere_coupon REAL NOT NULL,          -- indépendants du produit, cf. engine/payoff.py) : sans
+            barriere_protection REAL NOT NULL,      -- elles, un snapshot ancien ne serait plus interprétable
             prix_produit_pct REAL NOT NULL,        -- prix moyen Monte Carlo, en % du notionnel
             coupon_fair_value REAL NOT NULL,        -- coupon annuel (décimal, ex : 0.0673), cf. pricing/coupon_solver.py
             delta REAL NOT NULL,
@@ -52,7 +55,10 @@ def _creer_table(connexion):
     connexion.commit()
 
 
-def enregistrer_snapshot(spot, vol, dividende, prix, coupon, delta, vega, gamma, theta):
+def enregistrer_snapshot(
+    spot, vol, dividende, barriere_rappel, barriere_coupon, barriere_protection,
+    prix, coupon, delta, vega, gamma, theta,
+):
     """
     Insère un nouveau snapshot MTM dans l'historique, horodaté à
     maintenant (UTC).
@@ -79,11 +85,16 @@ def enregistrer_snapshot(spot, vol, dividende, prix, coupon, delta, vega, gamma,
                 """
                 INSERT INTO mtm_history (
                     date, spot_sous_jacent, volatilite_utilisee, dividende_utilise,
+                    barriere_rappel, barriere_coupon, barriere_protection,
                     prix_produit_pct, coupon_fair_value, delta, vega, gamma, theta
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (horodatage, spot, vol, dividende, prix, coupon, delta, vega, gamma, theta),
+                (
+                    horodatage, spot, vol, dividende,
+                    barriere_rappel, barriere_coupon, barriere_protection,
+                    prix, coupon, delta, vega, gamma, theta,
+                ),
             )
     finally:
         connexion.close()
@@ -141,8 +152,9 @@ if __name__ == "__main__":
     # Exemple d'utilisation : enregistre un snapshot avec des valeurs
     # illustratives (produit de référence AAPL), puis relit l'historique.
     enregistrer_snapshot(
-        spot=309.42, vol=0.252, dividende=0.0035, prix=102.17, coupon=0.0673,
-        delta=0.0208, vega=-53.145, gamma=-0.01118, theta=0.0306,
+        spot=309.42, vol=0.252, dividende=0.0035,
+        barriere_rappel=1.0, barriere_coupon=0.7, barriere_protection=0.6,
+        prix=102.17, coupon=0.0673, delta=0.0208, vega=-53.145, gamma=-0.01118, theta=0.0306,
     )
     print("Snapshot enregistré.")
 

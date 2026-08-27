@@ -265,7 +265,10 @@ def fig_historique_mtm(df_historique):
     return fig
 
 
-def _enregistrer_snapshot_si_necessaire(spot, vol, dividende, prix, coupon, delta, vega, gamma, theta):
+def _enregistrer_snapshot_si_necessaire(
+    spot, vol, dividende, barriere_rappel, barriere_coupon, barriere_protection,
+    prix, coupon, delta, vega, gamma, theta,
+):
     """
     Enregistre un nouveau snapshot MTM dans l'historique SQLite, SAUF si
     le dernier snapshot enregistré a moins d'une heure : Streamlit
@@ -282,7 +285,10 @@ def _enregistrer_snapshot_si_necessaire(spot, vol, dividende, prix, coupon, delt
         if maintenant - date_dernier < timedelta(hours=1):
             return  # dernier snapshot trop récent : on ne réenregistre pas
 
-    enregistrer_snapshot(spot, vol, dividende, prix, coupon, delta, vega, gamma, theta)
+    enregistrer_snapshot(
+        spot, vol, dividende, barriere_rappel, barriere_coupon, barriere_protection,
+        prix, coupon, delta, vega, gamma, theta,
+    )
 
 
 # ============================================================================
@@ -363,8 +369,20 @@ elif st.session_state.get("info_donnees_marche"):
 st.sidebar.header("Paramètres du produit")
 spot_initial = st.sidebar.number_input("Spot initial", min_value=1.0, value=309.42, step=1.0, key="spot_initial")
 barriere_rappel_pct = st.sidebar.slider("Barrière de rappel (%)", 50, 150, 100, step=5)
-barriere_protection_pct = st.sidebar.slider("Barrière de protection (%)", 0, 100, 60, step=5)
-barriere_coupon_pct = st.sidebar.slider("Barrière de coupon (%)", 0, 100, 60, step=5)
+barriere_protection_pct = st.sidebar.slider(
+    "Barrière de protection (%)", 0, 100, 60, step=5,
+    help="En dessous de ce niveau à maturité, le capital n'est plus protégé (perte proportionnelle à la baisse).",
+)
+barriere_coupon_pct = st.sidebar.slider(
+    "Barrière de coupon (%)", 0, 100, 70, step=5,
+    help="Au-dessus de ce niveau à une date d'observation, le coupon de la période est versé. Indépendante de la barrière de protection : entre les deux, le capital peut être protégé sans coupon.",
+)
+if barriere_coupon_pct < barriere_protection_pct:
+    st.sidebar.warning(
+        "⚠️ La barrière de coupon (%.0f%%) est sous la barrière de protection (%.0f%%) : "
+        "configuration inhabituelle (normalement barrière de coupon ≥ barrière de protection)."
+        % (barriere_coupon_pct, barriere_protection_pct)
+    )
 coupon_taux_pct = st.sidebar.slider("Coupon annuel (%)", 0.0, 20.0, 8.0, step=0.5)
 maturite_annees = st.sidebar.slider("Maturité (années)", 1, 10, 3, step=1)
 frequence_label = st.sidebar.selectbox("Fréquence d'observation", ["Annuel", "Semestriel", "Trimestriel"], index=0)
@@ -573,6 +591,7 @@ with onglet_historique:
 # resultat_pricing, coupon_fair_value et les Greeks sont déjà calculés ici.
 _enregistrer_snapshot_si_necessaire(
     spot_initial, volatilite, taux_dividende,
+    barriere_rappel, barriere_coupon, barriere_protection,
     resultat_pricing["prix_moyen_pct_notionnel"], coupon_fair_value,
     delta, vega, gamma, theta,
 )

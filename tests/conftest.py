@@ -15,13 +15,14 @@ def params_autocall():
     """
     Paramètres du produit de référence du projet (sans spot_initial, celui-ci
     étant fourni séparément par les fonctions de pricing/greeks/hedging) :
-    action Apple Inc. (AAPL), rappel 100%, protection 60%, coupon 60%,
-    coupon 8%/an, maturité 3 ans, observations annuelles, notional 100.
+    action Apple Inc. (AAPL), rappel 100%, coupon 70%, protection 60%
+    (volontairement distinctes, cf. engine/payoff.py), coupon 8%/an,
+    maturité 3 ans, observations annuelles, notional 100.
     """
     return dict(
         barriere_rappel=1.0,
         barriere_protection=0.6,
-        barriere_coupon=0.6,
+        barriere_coupon=0.7,
         coupon_taux=0.08,
         maturite_annees=3,
         frequence_observations_par_an=1,

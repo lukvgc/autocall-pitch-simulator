@@ -277,11 +277,13 @@ if __name__ == "__main__":
     # Exemple d'utilisation avec des paramètres réalistes de pricing et le
     # produit de référence du projet : action Apple Inc. (AAPL), spot
     # ~309.42 (dernier prix récupéré via Twelve Data), rappel 100%,
-    # protection 60%, coupon 60%, coupon 8%/an, maturité 3 ans, observations
+    # coupon 70%, protection 60%, coupon 8%/an, maturité 3 ans, observations
     # ANNUELLES (3 dates d'observation, fin d'année 1/2/3). La trajectoire
     # sous-jacente est simulée à un pas fin (252 pas/an, cf. nombre_pas_par_an
     # ci-dessous) pour la précision de la diffusion, mais les barrières de
     # rappel et de coupon ne sont vérifiées qu'à ces 3 dates annuelles.
+    # barriere_coupon > barriere_protection : deux paramètres indépendants,
+    # cf. engine/payoff.py pour la zone intermédiaire que cet écart ouvre.
     #
     # taux_dividende = 0.35% : rendement du dividende annuel prospectif
     # d'AAPL (Twelve Data, endpoint /statistics, forward_annual_dividend_yield,
@@ -289,7 +291,7 @@ if __name__ == "__main__":
     params_autocall = dict(
         barriere_rappel=1.0,
         barriere_protection=0.6,
-        barriere_coupon=0.6,
+        barriere_coupon=0.7,
         coupon_taux=0.08,
         maturite_annees=3,
         frequence_observations_par_an=1,

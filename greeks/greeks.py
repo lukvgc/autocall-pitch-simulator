@@ -425,13 +425,13 @@ def calculer_profil_delta(
 if __name__ == "__main__":
     # Produit de référence du projet : action Apple Inc. (AAPL), spot
     # 309.42 (dernier prix récupéré via Twelve Data), rappel 100%,
-    # protection 60%, coupon 60%, coupon 8%/an, maturité 3 ans, observations
+    # coupon 70%, protection 60%, coupon 8%/an, maturité 3 ans, observations
     # annuelles (3 dates). taux_dividende = 0.35% (dividende prospectif
     # AAPL, Twelve Data /statistics, relevé le 23/08/2026).
     params_autocall = dict(
         barriere_rappel=1.0,
         barriere_protection=0.6,
-        barriere_coupon=0.6,
+        barriere_coupon=0.7,
         coupon_taux=0.08,
         maturite_annees=3,
         frequence_observations_par_an=1,
