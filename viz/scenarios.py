@@ -359,7 +359,7 @@ def plot_distribution_prix(nombre_simulations, params_pricing, params_autocall):
 if __name__ == "__main__":
     # Produit et hypothèses de marché de référence du projet : action Apple
     # Inc. (AAPL), spot 309.42 (dernier prix récupéré via Twelve Data),
-    # rappel 100%, coupon 70%, protection 60%, coupon 8%/an, maturité 3 ans,
+    # rappel 100%, coupon 70%, protection 60%, coupon 8%/an, maturité 7 ans,
     # observations annuelles, vol 20%, taux sans risque 3%, taux de
     # dividende 0.35% (dividende prospectif AAPL, Twelve Data /statistics,
     # relevé le 23/08/2026).
@@ -371,7 +371,7 @@ if __name__ == "__main__":
         barriere_protection=0.6,
         barriere_coupon=0.7,
         coupon_taux=0.08,
-        maturite_annees=3,
+        maturite_annees=7,
         frequence_observations_par_an=1,
         notional=100,
     )

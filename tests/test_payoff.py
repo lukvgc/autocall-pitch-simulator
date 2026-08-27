@@ -34,12 +34,16 @@ def test_payoff_toujours_borne(produit):
         assert isinstance(capital_protege, (bool, np.bool_))
 
 
-@pytest.mark.parametrize("trajectoire_prix", [
-    np.array([0.0, 0.0, 0.0]),
-    np.full(3, 1e-9),
-])
-def test_payoff_borne_cas_extremes(produit, trajectoire_prix):
-    """Cas limites explicites : trajectoire nulle -> perte totale, montant proche de 0."""
+@pytest.mark.parametrize("valeur_prix", [0.0, 1e-9])
+def test_payoff_borne_cas_extremes(produit, valeur_prix):
+    """
+    Cas limites explicites : trajectoire nulle (ou quasi nulle) sur TOUTE
+    la durée de vie -> perte totale, montant proche de 0. La trajectoire
+    est construite dynamiquement à partir de `produit.nb_observations`
+    (pas une longueur codée en dur) pour rester valide quelle que soit la
+    maturité de référence du produit.
+    """
+    trajectoire_prix = np.full(produit.nb_observations, valeur_prix)
     montant, _, capital_protege = produit.calculer_payoff(trajectoire_prix)
     assert 0 <= montant < 1.0
     assert capital_protege is False

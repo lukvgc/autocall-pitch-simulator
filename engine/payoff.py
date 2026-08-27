@@ -132,7 +132,7 @@ if __name__ == "__main__":
     # observations annuelles (frequence_observations_par_an=1) plutôt que
     # trimestrielles : action Apple Inc. (AAPL), spot 309.42 (dernier prix
     # récupéré via Twelve Data), rappel 100%, coupon 70%, protection 60%,
-    # coupon 8%/an, maturité 3 ans -> 3 dates d'observation.
+    # coupon 8%/an, maturité 7 ans -> 7 dates d'observation.
     #
     # barriere_coupon (70%) > barriere_protection (60%) volontairement : ces
     # deux barrières sont deux paramètres indépendants du constructeur, pas
@@ -149,14 +149,15 @@ if __name__ == "__main__":
         barriere_protection=0.6,
         barriere_coupon=0.7,
         coupon_taux=0.08,
-        maturite_annees=3,
+        maturite_annees=7,
         frequence_observations_par_an=1,
         notional=100,
     )
 
     # Scénario 1 : le sous-jacent progresse et déclenche le rappel dès la
-    # 2e année (ratio >= 100%)
-    trajectoire_rappel = SPOT_INITIAL * np.array([0.95, 1.01, 0.0])
+    # 2e année (ratio >= 100%) ; les 5 années suivantes n'ont plus aucun
+    # effet, le produit s'est déjà arrêté.
+    trajectoire_rappel = SPOT_INITIAL * np.array([0.95, 1.01, 0.0, 0.0, 0.0, 0.0, 0.0])
     montant, date_arret, protege = produit.calculer_payoff(trajectoire_rappel)
     print("Scénario rappel anticipé :")
     print(f"  Montant total versé : {montant:.2f}")
@@ -165,9 +166,9 @@ if __name__ == "__main__":
     print()
 
     # Scénario 2 : le sous-jacent reste toujours au-dessus de la barrière de
-    # coupon (70%) -> coupon versé chaque année, jamais rappelé, capital
-    # protégé à maturité
-    trajectoire_coupons = SPOT_INITIAL * np.array([0.80, 0.90, 0.75])
+    # coupon (70%), sur les 7 années -> coupon versé chaque année, jamais
+    # rappelé, capital protégé à maturité
+    trajectoire_coupons = SPOT_INITIAL * np.array([0.80, 0.85, 0.90, 0.95, 0.85, 0.90, 0.75])
     montant, date_arret, protege = produit.calculer_payoff(trajectoire_coupons)
     print("Scénario coupons réguliers, capital protégé à maturité :")
     print(f"  Montant total versé : {montant:.2f}")
@@ -175,12 +176,12 @@ if __name__ == "__main__":
     print(f"  Capital protégé : {protege}")
     print()
 
-    # Scénario 3 (zone intermédiaire) : à maturité, le sous-jacent est sous
-    # la barrière de coupon (70%) mais au-dessus de la barrière de
+    # Scénario 3 (zone intermédiaire) : à maturité (année 7), le sous-jacent
+    # est sous la barrière de coupon (70%) mais au-dessus de la barrière de
     # protection (60%) -> pas de coupon cette dernière année, mais le
     # capital reste protégé. Ce scénario n'existe QUE parce que les deux
     # barrières sont distinctes.
-    trajectoire_protege_sans_coupon = SPOT_INITIAL * np.array([0.80, 0.90, 0.65])
+    trajectoire_protege_sans_coupon = SPOT_INITIAL * np.array([0.80, 0.85, 0.90, 0.95, 0.85, 0.90, 0.65])
     montant, date_arret, protege = produit.calculer_payoff(trajectoire_protege_sans_coupon)
     print("Scénario capital protégé SANS coupon la dernière année :")
     print(f"  Montant total versé : {montant:.2f}")
@@ -188,9 +189,10 @@ if __name__ == "__main__":
     print(f"  Capital protégé : {protege}")
     print()
 
-    # Scénario 4 : chute sous la barrière de protection à maturité -> perte
-    # en capital pour le client
-    trajectoire_perte = SPOT_INITIAL * np.array([0.90, 0.70, 0.50])
+    # Scénario 4 : déclin progressif sur 7 ans, coupons perçus tant que le
+    # sous-jacent reste au-dessus de la barrière de coupon puis chute sous
+    # la barrière de protection à maturité -> perte en capital
+    trajectoire_perte = SPOT_INITIAL * np.array([0.90, 0.85, 0.80, 0.75, 0.70, 0.65, 0.50])
     montant, date_arret, protege = produit.calculer_payoff(trajectoire_perte)
     print("Scénario perte en capital à maturité :")
     print(f"  Montant total versé : {montant:.2f}")

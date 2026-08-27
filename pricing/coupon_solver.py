@@ -105,14 +105,14 @@ def solver_coupon(
 
 if __name__ == "__main__":
     # Produit de référence du projet : action Apple Inc. (AAPL), rappel
-    # 100%, coupon 70%, protection 60%, maturité 3 ans, observations
+    # 100%, coupon 70%, protection 60%, maturité 7 ans, observations
     # annuelles. Données de marché en direct (Twelve Data, 23/08/2026) :
     # spot 309.42, volatilité historique 25.2%, dividende prospectif 0.35%.
     params_autocall = dict(
         barriere_rappel=1.0,
         barriere_protection=0.6,
         barriere_coupon=0.7,
-        maturite_annees=3,
+        maturite_annees=7,
         frequence_observations_par_an=1,
         notional=100,
     )

@@ -384,7 +384,7 @@ if barriere_coupon_pct < barriere_protection_pct:
         % (barriere_coupon_pct, barriere_protection_pct)
     )
 coupon_taux_pct = st.sidebar.slider("Coupon annuel (%)", 0.0, 20.0, 8.0, step=0.5)
-maturite_annees = st.sidebar.slider("Maturité (années)", 1, 10, 3, step=1)
+maturite_annees = st.sidebar.slider("Maturité (années)", 1, 10, 7, step=1)
 frequence_label = st.sidebar.selectbox("Fréquence d'observation", ["Annuel", "Semestriel", "Trimestriel"], index=0)
 frequence_observations_par_an = {"Annuel": 1, "Semestriel": 2, "Trimestriel": 4}[frequence_label]
 

@@ -17,14 +17,14 @@ def params_autocall():
     étant fourni séparément par les fonctions de pricing/greeks/hedging) :
     action Apple Inc. (AAPL), rappel 100%, coupon 70%, protection 60%
     (volontairement distinctes, cf. engine/payoff.py), coupon 8%/an,
-    maturité 3 ans, observations annuelles, notional 100.
+    maturité 7 ans, observations annuelles, notional 100.
     """
     return dict(
         barriere_rappel=1.0,
         barriere_protection=0.6,
         barriere_coupon=0.7,
         coupon_taux=0.08,
-        maturite_annees=3,
+        maturite_annees=7,
         frequence_observations_par_an=1,
         notional=100,
     )
