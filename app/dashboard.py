@@ -30,6 +30,7 @@ from greeks.greeks import calculer_delta, calculer_gamma, calculer_profil_delta,
 from hedging.delta_hedging import simuler_hedging_multi
 from pricing.coupon_solver import solver_coupon
 from pricing.monte_carlo import pricer_autocall
+from pricing.sri_calculator import calculer_sri
 from viz.scenarios import (
     ACCENT_BARRIERE,
     BLEU_MARINE,
@@ -409,6 +410,27 @@ nombre_trajectoires_hedging = st.sidebar.slider(
     help="Le hedging desk est beaucoup plus coûteux à simuler que le pricing (un repricing Monte Carlo à chaque date de rebalancing) : ce nombre est gardé plus faible pour rester interactif.",
 )
 
+st.sidebar.header("Risque de crédit (SRI)")
+LABELS_CRM = {
+    1: "1 — Investment grade",
+    2: "2 — Bonne qualité",
+    3: "3 — Qualité moyenne",
+    4: "4 — Spéculatif",
+    5: "5 — Très spéculatif",
+    6: "6 — Défaut imminent / non noté",
+}
+classe_crm = st.sidebar.selectbox(
+    "Classe de risque de crédit de l'émetteur (CRM)",
+    options=list(LABELS_CRM.keys()),
+    index=0,
+    format_func=lambda x: LABELS_CRM[x],
+    help=(
+        "Credit Risk Measure PRIIPs (1 à 6) : dépend de la notation de "
+        "l'émetteur, pas du produit lui-même, donc fixé ici plutôt que "
+        "calculé. Par défaut 1 (émetteur investment grade)."
+    ),
+)
+
 # Conversion des barrières/taux en ratios/décimales pour les modules de calcul
 barriere_rappel = barriere_rappel_pct / 100
 barriere_protection = barriere_protection_pct / 100
@@ -484,6 +506,38 @@ with onglet_pricing:
     fig1 = fig_payoff(spot_initial, barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an)
     st.pyplot(fig1)
     plt.close(fig1)
+
+    st.subheader("Indicateur de risque (SRI — méthodologie PRIIPs)")
+    resultat_sri = calculer_sri(
+        resultat_pricing,
+        _params_autocall(barriere_rappel, barriere_protection, barriere_coupon, coupon_taux, maturite_annees, frequence_observations_par_an),
+        classe_crm=classe_crm,
+    )
+    col_sri1, col_sri2, col_sri3 = st.columns(3)
+    col_sri1.metric(
+        "VEV (VaR-Equivalent Volatility)", f"{resultat_sri['vev']:.2%}",
+        help=(
+            "Volatilité annualisée équivalente à la VaR à 97.5% du produit sur son horizon "
+            f"de recommandation ({resultat_sri['horizon_recommande_annees']:.0f} ans), obtenue par "
+            "expansion de Cornish-Fisher sur la distribution Monte Carlo déjà simulée "
+            "(pricing/sri_calculator.py)."
+        ),
+    )
+    col_sri2.metric(
+        "Market Risk Measure (MRM)", f"{resultat_sri['classe_mrm']} / 7",
+        help="Classe de risque de marché déduite de la VEV selon les seuils officiels PRIIPs (Annexe III).",
+    )
+    col_sri3.metric(
+        "Summary Risk Indicator (SRI)", f"{resultat_sri['sri']} / 7",
+        help=(
+            f"Combine le MRM ({resultat_sri['classe_mrm']}) et le CRM choisi dans la barre latérale "
+            f"({classe_crm}) via la matrice officielle de combinaison PRIIPs."
+        ),
+    )
+    st.caption(
+        f"VaR à 97.5% sous-jacente : {resultat_sri['var_97_5']:+.2%}. Échelle SRI : 1 (risque le plus "
+        "faible) à 7 (risque le plus élevé)."
+    )
 
 # --- Onglet Scénarios --------------------------------------------------------
 with onglet_scenarios:
